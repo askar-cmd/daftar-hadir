@@ -83,7 +83,7 @@
         return r.json().catch(() => { throw Object.assign(new Error("Jawaban server tidak terbaca."), { code: "HTTP" }); });
       }).then((res) => {
         if (!res || !res.ok) {
-          throw Object.assign(new Error((res && res.error) || "Permintaan gagal."), { code: res && res.code });
+          throw Object.assign(new Error((res && res.error) || "Permintaan gagal."), { code: res && res.code, data: res });
         }
         return res;
       }).catch((e) => {
@@ -125,6 +125,17 @@
     saveReferensi(item) { return this.call("saveReferensi", { item: item }, { admin: true }); },
     deleteReferensi(id) { return this.call("deleteReferensi", { id: id }, { admin: true }); },
     deletePeserta(id, pid) { return this.call("deletePeserta", { id: id, pid: pid }, { admin: true }); },
+    /** Notulen rapat: penyelenggara (Kunci Admin) atau Notulis lewat token link-nya. */
+    getNotulen(id, token) {
+      const payload = { id: id };
+      if (token) payload.k = token;
+      return this.call("getNotulen", payload, { admin: !token, retry: 2 });
+    },
+    saveNotulen(id, notulen, versi, token) {
+      const payload = { id: id, notulen: notulen, versi: versi == null ? null : versi };
+      if (token) payload.k = token;
+      return this.call("saveNotulen", payload, { admin: !token, retry: 3 });
+    },
     /** Kirim kehadiran. asAdmin=true dipakai penyelenggara (pid tetap). */
     submit(id, peserta, ttd, opts) {
       opts = opts || {};
