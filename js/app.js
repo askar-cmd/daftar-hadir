@@ -11,8 +11,12 @@
   const LS_MEETINGS = "dh_meetings";
   const LS_ACTIVE = "dh_active";
   const LS_PEJABAT = "dh_pejabat";
+  const LS_REFERENSI = "dh_referensi";
   const PERAN_LABEL = { pimpinan: "Pimpinan Rapat", notulis: "Notulis" };
+  const JENIS_LABEL = { instansi: "Instansi", bagian: "Bagian / Unit" };
   let pejabat = [];
+  let referensi = { instansi: [], bagian: [] };
+  let bolehTambahRef = true;
 
   let meetings = [];
   let activeId = null;
@@ -117,6 +121,13 @@
     try { meetings = JSON.parse(localStorage.getItem(LS_MEETINGS)) || []; } catch (e) { meetings = []; }
     activeId = localStorage.getItem(LS_ACTIVE);
     try { pejabat = JSON.parse(localStorage.getItem(LS_PEJABAT)) || []; } catch (e) { pejabat = []; }
+    try {
+      const r = JSON.parse(localStorage.getItem(LS_REFERENSI)) || {};
+      referensi = { instansi: Array.isArray(r.instansi) ? r.instansi : [], bagian: Array.isArray(r.bagian) ? r.bagian : [] };
+    } catch (e) { referensi = { instansi: [], bagian: [] }; }
+  }
+  function saveReferensiState() {
+    try { localStorage.setItem(LS_REFERENSI, JSON.stringify(referensi)); } catch (e) { /* abaikan */ }
   }
   function savePejabatState() {
     try { localStorage.setItem(LS_PEJABAT, JSON.stringify(pejabat)); } catch (e) { /* abaikan */ }
@@ -151,16 +162,120 @@
   }
 
   /* ---------- Render ---------- */
+  const MAKS_TERAKHIR = 5;
+  /** Kegiatan diurutkan dari yang terbaru (tanggal, lalu waktu dibuat). */
+  function urutTerbaru(list) {
+    return list.slice().sort((a, b) =>
+      String(b.tanggal || "").localeCompare(String(a.tanggal || "")) ||
+      String(b.waktuMulai || "").localeCompare(String(a.waktuMulai || "")) ||
+      (b.createdAt || 0) - (a.createdAt || 0));
+  }
   function renderMeetingSelect() {
     const sel = $("#meetingSelect");
     sel.innerHTML = "";
-    meetings.forEach((m) => {
+    const urut = urutTerbaru(meetings);
+    const tampil = urut.slice(0, MAKS_TERAKHIR);
+    const aktif = meetings.find((x) => x.id === activeId);
+    if (aktif && tampil.indexOf(aktif) < 0) tampil.push(aktif);
+    tampil.forEach((m) => {
       const opt = document.createElement("option");
       opt.value = m.id;
-      opt.textContent = m.judul || "(Tanpa judul)";
+      opt.textContent = (m.judul || "(Tanpa judul)") + (m.tanggal ? " (" + fmtShortDate(m.tanggal) + ")" : "");
       sel.appendChild(opt);
     });
+    const sisa = meetings.length - tampil.length;
+    const ar = document.createElement("option");
+    ar.value = "__arsip__";
+    ar.textContent = "🗂 Arsip Rapat" + (sisa > 0 ? " (" + sisa + " lainnya)" : "") + "…";
+    sel.appendChild(ar);
     sel.value = activeId;
+  }
+  function fmtShortDate(iso) {
+    const d = new Date(iso + "T00:00:00");
+    if (isNaN(d)) return iso;
+    return d.toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric" });
+  }
+
+  /* ---------- Arsip Rapat ---------- */
+  const NAMA_BULAN = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"];
+  function openArsip() {
+    const tahun = [...new Set(meetings.map((m) => String(m.tanggal || "").slice(0, 4)).filter((t) => /^\d{4}$/.test(t)))].sort().reverse();
+    const selT = $("#arTahun");
+    const tLama = selT.value;
+    selT.innerHTML = '<option value="">Semua tahun</option>' + tahun.map((t) => '<option value="' + t + '">' + t + "</option>").join("");
+    if (tahun.indexOf(tLama) >= 0) selT.value = tLama;
+    const selB = $("#arBulan");
+    if (!selB.options.length) {
+      selB.innerHTML = '<option value="">Semua bulan</option>' + NAMA_BULAN.map((b, i) => '<option value="' + String(i + 1).padStart(2, "0") + '">' + b + "</option>").join("");
+    }
+    renderArsip();
+    $("#arsipModal").classList.remove("hidden");
+    $("#arsipModal").setAttribute("aria-hidden", "false");
+    setTimeout(() => $("#arCari").focus(), 30);
+  }
+  function closeArsip() {
+    $("#arsipModal").classList.add("hidden");
+    $("#arsipModal").setAttribute("aria-hidden", "true");
+  }
+  function renderArsip() {
+    const q = normNama($("#arCari").value);
+    const bulan = $("#arBulan").value;
+    const tahun = $("#arTahun").value;
+    const list = urutTerbaru(meetings).filter((m) => {
+      const tgl = String(m.tanggal || "");
+      if (tahun && tgl.slice(0, 4) !== tahun) return false;
+      if (bulan && tgl.slice(5, 7) !== bulan) return false;
+      if (q && normNama([m.judul, m.tempat, m.pimpinan, m.notulis, m.agenda].join(" ")).indexOf(q) < 0) return false;
+      return true;
+    });
+    $("#arInfo").textContent = list.length + " dari " + meetings.length + " kegiatan";
+    const host = $("#arList");
+    host.innerHTML = "";
+    if (!list.length) {
+      const e = document.createElement("p"); e.className = "pj-empty"; e.textContent = "Tidak ada kegiatan yang cocok.";
+      host.appendChild(e);
+      return;
+    }
+    list.forEach((m) => {
+      const row = document.createElement("div");
+      row.className = "ar-row" + (m.id === activeId ? " aktif" : "");
+      const t = document.createElement("div");
+      const j = document.createElement("div"); j.className = "ar-judul"; j.textContent = m.judul || "(Tanpa judul)";
+      const meta = document.createElement("div"); meta.className = "ar-meta";
+      const bagian = [];
+      if (m.tanggal) bagian.push(fmtLongDate(m.tanggal));
+      if (m.waktuMulai) bagian.push(waktuLabel(m));
+      if (m.tempat) bagian.push(m.tempat);
+      bagian.push((m.peserta || []).length + " peserta");
+      if (m.id === activeId) bagian.push("sedang dibuka");
+      meta.textContent = bagian.join(" · ");
+      t.appendChild(j); t.appendChild(meta);
+      const a = document.createElement("div"); a.className = "ar-actions";
+      const mk = (label, cls, fn) => { const b = document.createElement("button"); b.type = "button"; b.className = "btn btn-sm " + cls; b.textContent = label; b.addEventListener("click", fn); a.appendChild(b); };
+      mk("Buka", "btn-primary", () => { bukaKegiatan(m.id); closeArsip(); });
+      mk("PDF", "btn-ghost", () => { bukaKegiatan(m.id); cetakSetelahSegar(); });
+      mk("Hapus", "btn-danger", () => { deleteMeeting(m); renderArsip(); });
+      row.appendChild(t); row.appendChild(a);
+      host.appendChild(row);
+    });
+  }
+  function bukaKegiatan(id) {
+    if (activeId === id) return;
+    activeId = id;
+    lastSyncAt = null;
+    saveState();
+    renderAll();
+    startPolling();
+  }
+  /** Ambil daftar hadir terbaru dari Sheet dulu (bila tersambung), lalu cetak PDF. */
+  function cetakSetelahSegar() {
+    const m = currentMeeting();
+    if (window.Online.hasAdmin() && m && m.serverSaved) {
+      showToast("Mengambil daftar hadir terbaru…");
+      refreshFromServer(true).then(exportPDF, exportPDF);
+    } else {
+      exportPDF();
+    }
   }
 
   function syncFormFromMeeting() {
@@ -332,6 +447,204 @@
     }).catch(() => null);
   }
 
+  /* ---------- Pilihan Instansi & Bagian ---------- */
+  const PILIH_BARU = "__baru__";
+  const refDicek = {}; // nama Instansi/Bagian dari peserta yang sudah dicocokkan dengan Sheet
+  function urutNama(list) { return list.slice().sort((a, b) => a.nama.localeCompare(b.nama, "id")); }
+  /** Isi dropdown Instansi/Bagian; nilai yang tidak ada di daftar ditampilkan di kotak "baru". */
+  function renderPilih(sel, nilai) {
+    const jenis = sel.dataset.pilih;
+    const baru = document.getElementById(sel.id.replace(/Sel$/, "Baru"));
+    const sekarang = nilai !== undefined ? nilai : getPilih(sel);
+    sel.innerHTML = "";
+    const add = (v, t) => { const o = document.createElement("option"); o.value = v; o.textContent = t; sel.appendChild(o); };
+    add("", "Pilih " + JENIS_LABEL[jenis].toLowerCase());
+    urutNama(referensi[jenis] || []).forEach((x) => add(x.nama, x.nama));
+    const admin = !pvRouteId;
+    if (admin || bolehTambahRef) add(PILIH_BARU, "+ Tambah " + (jenis === "instansi" ? "instansi" : "bagian") + " baru…");
+    setPilih(sel, sekarang);
+    if (baru && sel.value !== PILIH_BARU) baru.classList.add("hidden");
+  }
+  function getPilih(sel) {
+    if (sel.value === PILIH_BARU) {
+      const baru = document.getElementById(sel.id.replace(/Sel$/, "Baru"));
+      return baru ? baru.value.trim() : "";
+    }
+    return sel.value;
+  }
+  function setPilih(sel, nilai) {
+    nilai = String(nilai || "").trim();
+    const baru = document.getElementById(sel.id.replace(/Sel$/, "Baru"));
+    const cocok = [...sel.options].find((o) => o.value && o.value !== PILIH_BARU && normNama(o.value) === normNama(nilai));
+    if (!nilai) { sel.value = ""; if (baru) { baru.value = ""; baru.classList.add("hidden"); } return; }
+    if (cocok) { sel.value = cocok.value; if (baru) { baru.value = ""; baru.classList.add("hidden"); } return; }
+    // nilai di luar daftar (mis. hasil pencarian): tampilkan sebagai isian baru
+    if (![...sel.options].some((o) => o.value === PILIH_BARU)) {
+      const o = document.createElement("option"); o.value = nilai; o.textContent = nilai;
+      sel.insertBefore(o, sel.options[1] || null);
+      sel.value = nilai;
+      return;
+    }
+    sel.value = PILIH_BARU;
+    if (baru) { baru.value = nilai; baru.classList.remove("hidden"); }
+  }
+  function onPilihChange(ev) {
+    const sel = ev.target;
+    const baru = document.getElementById(sel.id.replace(/Sel$/, "Baru"));
+    if (!baru) return;
+    if (sel.value === PILIH_BARU) { baru.classList.remove("hidden"); baru.focus(); }
+    else { baru.classList.add("hidden"); baru.value = ""; }
+  }
+  function renderSemuaPilih() { $$("select[data-pilih]").forEach((sel) => renderPilih(sel)); }
+  /** Catat nama Instansi/Bagian baru di daftar perangkat ini (server menambahkannya saat data dikirim). */
+  function ingatReferensi(jenis, nama) {
+    nama = String(nama || "").trim();
+    if (!nama) return;
+    if ((referensi[jenis] || []).some((x) => normNama(x.nama) === normNama(nama))) return;
+    referensi[jenis].push({ id: "", nama: nama });
+    saveReferensiState();
+  }
+  function syncReferensiFromServer() {
+    if (!window.Online.available) return Promise.resolve();
+    return window.Online.listReferensi().then((res) => {
+      const server = res.referensi || { instansi: [], bagian: [] };
+      const kirim = [];
+      ["instansi", "bagian"].forEach((j) => {
+        const ada = {};
+        (server[j] || []).forEach((x) => { ada[normNama(x.nama)] = true; });
+        // nama yang baru dicatat di perangkat ini ikut dikirim ke Sheet
+        (referensi[j] || []).forEach((x) => { if (!ada[normNama(x.nama)] && !x.id) kirim.push({ jenis: j, nama: x.nama }); });
+        referensi[j] = (server[j] || []).concat((referensi[j] || []).filter((x) => !ada[normNama(x.nama)] && !x.id));
+      });
+      saveReferensiState();
+      renderSemuaPilih();
+      if (!window.Online.hasAdmin()) return null;
+      return Promise.all(kirim.map((it) => window.Online.saveReferensi(it).then((r) => {
+        const x = referensi[it.jenis].find((y) => normNama(y.nama) === normNama(it.nama));
+        if (x && r && r.id) x.id = r.id;
+      }).catch(() => null))).then(saveReferensiState);
+    }).catch(() => null);
+  }
+
+  function openRefModal(jenis) {
+    resetRefForm(jenis);
+    renderRefList();
+    $("#refModal").classList.remove("hidden");
+    $("#refModal").setAttribute("aria-hidden", "false");
+    setTimeout(() => $("#rfNama").focus(), 30);
+    syncReferensiFromServer().then(renderRefList);
+  }
+  function closeRefModal() {
+    $("#refModal").classList.add("hidden");
+    $("#refModal").setAttribute("aria-hidden", "true");
+    renderSemuaPilih();
+  }
+  function resetRefForm(jenis) {
+    $("#rfId").value = "";
+    $("#rfNama").value = "";
+    if (jenis) $("#rfJenis").value = jenis;
+    $("#rfSave").textContent = "Simpan ke Daftar";
+    $("#rfCancel").classList.add("hidden");
+    $("#rfJenis").disabled = false;
+  }
+  function renderRefList() {
+    const host = $("#rfList");
+    host.innerHTML = "";
+    ["instansi", "bagian"].forEach((j) => {
+      const h = document.createElement("h4");
+      h.textContent = JENIS_LABEL[j];
+      host.appendChild(h);
+      const list = urutNama(referensi[j] || []);
+      if (!list.length) {
+        const e = document.createElement("p"); e.className = "pj-empty"; e.textContent = "Belum ada nama.";
+        host.appendChild(e);
+      }
+      list.forEach((x) => {
+        const row = document.createElement("div"); row.className = "pj-row";
+        const t = document.createElement("div"); t.className = "pj-text";
+        const n = document.createElement("div"); n.className = "pj-nama"; n.textContent = x.nama;
+        t.appendChild(n);
+        const a = document.createElement("div"); a.className = "pj-actions";
+        const eb = document.createElement("button"); eb.type = "button"; eb.className = "btn btn-ghost btn-sm"; eb.textContent = "Ubah";
+        eb.addEventListener("click", () => {
+          $("#rfId").value = x.id || ("nama:" + x.nama); $("#rfJenis").value = j; $("#rfJenis").disabled = true; $("#rfNama").value = x.nama;
+          $("#rfSave").textContent = "Simpan Perubahan"; $("#rfCancel").classList.remove("hidden"); $("#rfNama").focus();
+        });
+        const db = document.createElement("button"); db.type = "button"; db.className = "btn btn-danger btn-sm"; db.textContent = "Hapus";
+        db.addEventListener("click", () => removeRef(j, x));
+        a.appendChild(eb); a.appendChild(db);
+        row.appendChild(t); row.appendChild(a);
+        host.appendChild(row);
+      });
+    });
+  }
+  function saveRefForm(ev) {
+    ev.preventDefault();
+    const jenis = $("#rfJenis").value === "bagian" ? "bagian" : "instansi";
+    const nama = $("#rfNama").value.trim();
+    if (!nama) { showToast("Nama wajib diisi.", "err"); $("#rfNama").focus(); return; }
+    const idLama = $("#rfId").value;
+    const list = referensi[jenis];
+    const lama = idLama ? list.find((x) => (x.id || ("nama:" + x.nama)) === idLama) : null;
+    if (list.some((x) => x !== lama && normNama(x.nama) === normNama(nama))) {
+      showToast("\"" + nama + "\" sudah ada di daftar " + JENIS_LABEL[jenis] + ".", "err"); return;
+    }
+    const item = lama || { id: "", nama: nama };
+    item.nama = nama;
+    if (!lama) list.push(item);
+    saveReferensiState();
+    resetRefForm(jenis);
+    renderRefList();
+    if (window.Online.hasAdmin()) {
+      window.Online.saveReferensi({ id: item.id || undefined, jenis: jenis, nama: nama }).then((r) => {
+        if (r && r.id) { item.id = r.id; saveReferensiState(); }
+        showToast("Tersimpan di daftar dan Google Sheet.", "ok");
+      }).catch((e) => showToast("Tersimpan di perangkat ini, tetapi gagal ke Google Sheet: " + e.message, "err"));
+    } else {
+      showToast("Tersimpan di daftar.", "ok");
+    }
+  }
+  function removeRef(jenis, x) {
+    if (!window.confirm("Hapus " + x.nama + " dari daftar " + JENIS_LABEL[jenis] + "?")) return;
+    referensi[jenis] = referensi[jenis].filter((y) => y !== x);
+    saveReferensiState();
+    renderRefList();
+    if (x.id && window.Online.hasAdmin()) window.Online.deleteReferensi(x.id).catch((e) => showToast("Gagal menghapus di Google Sheet: " + e.message, "err"));
+  }
+
+  /* ---------- Pencarian data peserta (NIP/NIDN/NIM) ---------- */
+  function normNip(s) { return String(s || "").toUpperCase().replace(/[^0-9A-Z]/g, ""); }
+  function isiDariData(prefix, d) {
+    $("#" + prefix + "Nama").value = d.nama || "";
+    $("#" + prefix + "Jabatan").value = d.jabatan || "";
+    setPilih($("#" + prefix + "InstansiSel"), d.instansi || "");
+    setPilih($("#" + prefix + "BagianSel"), d.bagian || "");
+  }
+  function hint(el, teks, jenis) {
+    el.textContent = teks;
+    el.classList.remove("ok", "err");
+    if (jenis) el.classList.add(jenis);
+  }
+  /** Penyelenggara: cari dulu di kegiatan yang tersimpan di perangkat ini, lalu di Google Sheet. */
+  function cariPesertaAdmin() {
+    const nip = $("#pNip").value.trim();
+    const el = $("#pCariHint");
+    const kunci = normNip(nip);
+    if (kunci.length < 5) { hint(el, "Tulis NIP/NIDN/NIM dulu (minimal 5 karakter).", "err"); $("#pNip").focus(); return; }
+    let lokal = null;
+    meetings.forEach((m) => (m.peserta || []).forEach((p) => {
+      if (normNip(p.nip) === kunci && (!lokal || (p.ttdTs || 0) >= (lokal.ttdTs || 0))) lokal = p;
+    }));
+    if (lokal) { isiDariData("p", lokal); hint(el, "Data ditemukan. Periksa dan ubah bila ada yang berubah.", "ok"); return; }
+    const m = currentMeeting();
+    if (!window.Online.hasAdmin() || !m || !m.serverSaved) { hint(el, "Belum ada data untuk nomor ini. Silakan isi lengkap.", ""); $("#pNama").focus(); return; }
+    hint(el, "Mencari…", "");
+    window.Online.cari(m.id, nip, true).then((res) => {
+      if (res.ditemukan) { isiDariData("p", res.data); hint(el, "Data ditemukan. Periksa dan ubah bila ada yang berubah.", "ok"); }
+      else { hint(el, "Belum ada data untuk nomor ini. Silakan isi lengkap.", ""); $("#pNama").focus(); }
+    }).catch((e) => hint(el, "Pencarian gagal: " + e.message, "err"));
+  }
+
   /* ---------- Tanda tangan pengesahan (Pimpinan Rapat & Notulis) ---------- */
   function renderPengesahan() {
     const m = currentMeeting();
@@ -417,7 +730,7 @@
       nSpan.textContent = p.nama || "-";
       const sSpan = document.createElement("div");
       sSpan.className = "sub-cell";
-      sSpan.textContent = (p.jabatan || "") + (p.instansi ? " · " + p.instansi : "");
+      sSpan.textContent = [p.jabatan, p.bagian, p.instansi].filter(Boolean).join(" · ");
       tdNama.appendChild(nSpan);
       tdNama.appendChild(sSpan);
       if (p.synced) {
@@ -431,7 +744,7 @@
       tdNip.textContent = p.nip || "-";
 
       const tdJab = document.createElement("td");
-      tdJab.textContent = (p.jabatan || "-") + (p.instansi ? " · " + p.instansi : "");
+      tdJab.textContent = [p.jabatan, p.bagian, p.instansi].filter(Boolean).join(" · ") || "-";
 
       const tdTtd = document.createElement("td");
       tdTtd.className = "ttd-cell";
@@ -507,9 +820,56 @@
       saveState();
       return true;
     }).catch((e) => {
+      if (e && e.code === "DIHAPUS") {
+        // sudah dihapus dari perangkat lain: buang juga di sini
+        buangKegiatanLokal(m.id);
+        showToast("Kegiatan \"" + (m.judul || "") + "\" sudah dihapus di Google Sheet.", "err");
+        throw e;
+      }
       m.pendingPush = true;
       saveState();
       throw e;
+    });
+  }
+
+  function buangKegiatanLokal(id) {
+    meetings = meetings.filter((x) => x.id !== id);
+    if (!meetings.find((x) => x.id === activeId)) {
+      const urut = meetings.slice().sort((a, b) => String(b.tanggal || "").localeCompare(String(a.tanggal || "")));
+      activeId = urut[0] ? urut[0].id : null;
+    }
+    ensureMeeting();
+    saveState();
+    lastSyncAt = null;
+    renderAll();
+    startPolling();
+  }
+
+  /** Hapus kegiatan: di Sheet hanya ditandai "Dihapus", tanda tangan di Drive tetap ada. */
+  function deleteMeeting(target) {
+    const m = target || currentMeeting();
+    if (!m) return;
+    const nama = m.judul || "Kegiatan";
+    const diServer = window.Online.available && (m.serverSaved || (m.peserta || []).some((p) => p.synced));
+    if (diServer && !window.Online.hasAdmin()) {
+      openSettings("Isi Kunci Admin dulu untuk menghapus kegiatan yang sudah tersimpan di Google Sheet.");
+      return;
+    }
+    const pesan = "Hapus kegiatan \"" + nama + "\"?\n\n" +
+      (m.peserta.length ? "Daftar hadirnya (" + m.peserta.length + " peserta) ikut hilang dari aplikasi. " : "") +
+      (diServer
+        ? "Link peserta dan link tanda tangan tidak berlaku lagi. Di Google Sheet kegiatan ini hanya ditandai \"Dihapus\", dan tanda tangan di Google Drive tetap tersimpan, jadi masih bisa dipulihkan."
+        : "Kegiatan ini hanya ada di perangkat ini dan tidak bisa dipulihkan.");
+    if (!window.confirm(pesan)) return;
+    stopPolling();
+    if (!diServer) { buangKegiatanLokal(m.id); showToast("Kegiatan dihapus.", "ok"); return; }
+    window.Online.deleteMeeting(m.id).then(() => {
+      buangKegiatanLokal(m.id);
+      if (!$("#arsipModal").classList.contains("hidden")) renderArsip();
+      showToast("Kegiatan \"" + nama + "\" dihapus.", "ok");
+    }).catch((e) => {
+      startPolling();
+      showToast("Gagal menghapus di Google Sheet: " + e.message + " Kegiatan belum dihapus.", "err");
     });
   }
 
@@ -542,22 +902,35 @@
       return;
     }
     const m = currentMeeting();
+    const nip = $("#pNip").value.trim();
+    if (nip && m.peserta.some((p) => normNip(p.nip) === normNip(nip))) {
+      showToast("NIP/NIDN/NIM " + nip + " sudah ada di daftar hadir kegiatan ini.", "err");
+      return;
+    }
+    const instansi = getPilih($("#pInstansiSel"));
+    const bagian = getPilih($("#pBagianSel"));
     m.peserta.push({
       id: uid(),
       nama: nama,
-      nip: $("#pNip").value.trim(),
+      nip: nip,
       jabatan: $("#pJabatan").value.trim(),
-      instansi: $("#pInstansi").value.trim(),
+      instansi: instansi,
+      bagian: bagian,
       ttd: null,
       ttdTs: null
     });
+    ingatReferensi("instansi", instansi);
+    ingatReferensi("bagian", bagian);
     $("#pNama").value = "";
     $("#pNip").value = "";
     $("#pJabatan").value = "";
-    $("#pInstansi").value = "";
+    renderSemuaPilih();
+    setPilih($("#pInstansiSel"), "");
+    setPilih($("#pBagianSel"), "");
+    hint($("#pCariHint"), "", "");
     saveState();
     renderTable();
-    $("#pNama").focus();
+    $("#pNip").focus();
   }
 
   function removePeserta(id) {
@@ -660,7 +1033,7 @@
       return;
     }
     const kirim = () => window.Online.submit(m.id,
-      { nama: p.nama, nip: p.nip, jabatan: p.jabatan, instansi: p.instansi },
+      { nama: p.nama, nip: p.nip, jabatan: p.jabatan, instansi: p.instansi, bagian: p.bagian },
       p.ttd, { pid: p.id, asAdmin: true });
     (m.serverSaved ? Promise.resolve() : pushMeeting(m)).then(kirim).then((res) => {
       p.synced = true;
@@ -691,10 +1064,10 @@
   /* ---------- Ekspor CSV ---------- */
   function exportCSV() {
     const m = currentMeeting();
-    const rows = [["No", "Nama", "NIP", "Jabatan", "Instansi", "Status TTD", "Waktu TTD"]];
+    const rows = [["No", "Nama", "NIP/NIDN/NIM", "Jabatan", "Bagian", "Instansi", "Status TTD", "Waktu TTD"]];
     m.peserta.forEach((p, i) => {
       rows.push([
-        i + 1, p.nama, p.nip || "-", p.jabatan || "-", p.instansi || "-",
+        i + 1, p.nama, p.nip || "-", p.jabatan || "-", p.bagian || "-", p.instansi || "-",
         p.ttd ? "Ada" : "Belum",
         p.ttdTs ? new Date(p.ttdTs).toLocaleString("id-ID") : "-"
       ]);
@@ -729,9 +1102,9 @@
       aoa.push(["Passcode", m.passcode || "-"]);
     }
     aoa.push([]);
-    aoa.push(["No", "Nama", "NIP", "Jabatan", "Instansi", "Tanda Tangan"]);
+    aoa.push(["No", "Nama", "NIP/NIDN/NIM", "Jabatan", "Bagian", "Instansi", "Tanda Tangan"]);
     m.peserta.forEach((p, i) => {
-      aoa.push([i + 1, p.nama, p.nip || "-", p.jabatan || "-", p.instansi || "-", p.ttd ? "Ada (lihat PNG/ZIP)" : "Belum"]);
+      aoa.push([i + 1, p.nama, p.nip || "-", p.jabatan || "-", p.bagian || "-", p.instansi || "-", p.ttd ? "Ada (lihat PNG/ZIP)" : "Belum"]);
     });
     aoa.push([]);
     const hadir = m.peserta.filter((p) => p.ttd).length;
@@ -739,10 +1112,10 @@
 
     const ws = XLSX.utils.aoa_to_sheet(aoa);
     ws["!cols"] = [
-      { wch: 5 }, { wch: 34 }, { wch: 22 }, { wch: 22 }, { wch: 24 }, { wch: 30 }
+      { wch: 5 }, { wch: 34 }, { wch: 22 }, { wch: 22 }, { wch: 26 }, { wch: 30 }, { wch: 20 }
     ];
     ws["!merges"] = [
-      { s: { r: 0, c: 0 }, e: { r: 0, c: 5 } }
+      { s: { r: 0, c: 0 }, e: { r: 0, c: 6 } }
     ];
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, "Daftar Hadir");
@@ -824,8 +1197,9 @@
     try { doc.addImage(data, "PNG", xx, y + (maxH - h) / 2, w, h, undefined, "FAST"); } catch (e) { /* abaikan gambar rusak */ }
   }
 
-  function buildPDF(m, assets, sizes, sizesResmi) {
+  function buildPDF(m, assets, sizes, sizesResmi, opsi) {
     sizesResmi = sizesResmi || [];
+    opsi = opsi || {};
     const { jsPDF } = window.jspdf;
     const doc = new jsPDF({ orientation: "p", unit: "mm", format: "a4", compress: true });
     if (typeof doc.autoTable !== "function") throw new Error("Pustaka tabel PDF belum termuat.");
@@ -915,18 +1289,18 @@
     y += 5;
 
     // ---- Tabel peserta ----
-    const colW = { no: 9, nama: 50, nip: 39, jab: 44, ttd: contentW - 9 - 50 - 39 - 44 };
-    doc.autoTable({
-      startY: y,
+    const colW = { no: 8, nama: 45, nip: 34, jab: 58, ttd: contentW - 8 - 45 - 34 - 58 };
+    const tabel = (dari, sampai, startY, showHead) => doc.autoTable({
+      startY: startY,
       margin: { left: margin, right: margin, top: 15, bottom: 18 },
-      head: [["No", "Nama", "NIP/NIM", "Jabatan/Instansi", "Tanda Tangan"]],
+      head: [["No", "Nama", "NIP/NIDN/NIM", "Jabatan/Bagian/Instansi", "Tanda Tangan"]],
       rowPageBreak: "avoid",
-      showHead: "everyPage",
-      body: m.peserta.map((p, i) => [
-        String(i + 1),
+      showHead: showHead,
+      body: m.peserta.slice(dari, sampai).map((p, i) => [
+        String(dari + i + 1),
         p.nama || "-",
         p.nip || "-",
-        [p.jabatan, p.instansi].filter(Boolean).join("\n") || "-",
+        [p.jabatan, p.bagian, p.instansi].filter(Boolean).join("\n") || "-",
         ""
       ]),
       theme: "grid",
@@ -936,15 +1310,20 @@
       columnStyles: {
         0: { cellWidth: colW.no, halign: "center" },
         1: { cellWidth: colW.nama },
-        2: { cellWidth: colW.nip },
+        2: { cellWidth: colW.nip, fontSize: 8.5 },
         3: { cellWidth: colW.jab },
         4: { cellWidth: colW.ttd }
       },
+      didParseCell: (d) => {
+        // warna selang-seling mengikuti nomor peserta, juga pada tabel lanjutan
+        if (d.section === "body") d.cell.styles.fillColor = (dari + d.row.index) % 2 ? PDF_ROW_SOFT : [255, 255, 255];
+      },
       didDrawCell: (d) => {
         if (d.section !== "body" || d.column.index !== 4) return;
-        const p = m.peserta[d.row.index];
+        const idx = dari + d.row.index;
+        const p = m.peserta[idx];
         if (!p || !p.ttd) return;
-        const size = sizes[d.row.index] || { w: 600, h: 250 };
+        const size = sizes[idx] || { w: 600, h: 250 };
         const maxW = d.cell.width - 4, maxH = d.cell.height - 3;
         let w = maxW, h = maxW * size.h / size.w;
         if (h > maxH) { h = maxH; w = maxH * size.w / size.h; }
@@ -953,11 +1332,26 @@
         try { doc.addImage(p.ttd, "PNG", x, yy, w, h, undefined, "FAST"); } catch (e) { /* abaikan gambar rusak */ }
       }
     });
-    y = doc.lastAutoTable.finalY + 10;
+    const n = m.peserta.length;
+    if (opsi.pindahAkhir && n > 1) {
+      // baris terakhir dibawa ke halaman baru bersama blok tanda tangan
+      tabel(0, n - 1, y, "everyPage");
+      doc.addPage();
+      tabel(n - 1, n, 15, "firstPage");
+    } else {
+      tabel(0, n, y, "everyPage");
+    }
+    y = doc.lastAutoTable.finalY + 9;
 
     // ---- Blok pengesahan: Pimpinan Rapat (kiri), Notulis (kanan) ----
-    const blockH = 50;
-    if (y + blockH > pageH - 18) { doc.addPage(); y = 25; }
+    doc.setFont(FONT, "bold"); doc.setFontSize(10);
+    const barisNama = Math.max(1, ...[m.pimpinan, m.notulis].map((t) => doc.splitTextToSize(t || "x", 80).length));
+    const blockH = 39 + (barisNama - 1) * 4.6;
+    if (y + blockH > pageH - 14) {
+      // blok tanda tangan tidak boleh sendirian di halaman terakhir
+      if (!opsi.pindahAkhir && m.peserta.length > 1) return buildPDF(m, assets, sizes, sizesResmi, { pindahAkhir: true });
+      doc.addPage(); y = 25;
+    }
     const colWBlok = 80;
     const leftX = margin + 2, rightX = pageW - margin - colWBlok;
     const tglTtd = fmtLongDate(m.tanggal || toISO(new Date())).replace(/^[^,]+,\s*/, "");
@@ -1051,12 +1445,22 @@
       p.nip = it.nip || "";
       p.jabatan = it.jabatan || "";
       p.instansi = it.instansi || "";
+      p.bagian = it.bagian || "";
       p.sumber = it.sumber || "";
       p.synced = true;
       if (it.ttd) { p.ttd = it.ttd; p.ttdTs = it.ts || p.ttdTs; }
     });
     // Peserta yang sudah dihapus di Sheet / perangkat lain ikut hilang di sini.
     m.peserta = m.peserta.filter((p) => !p.synced || byId[p.id]);
+    // nama Instansi/Bagian baru dari peserta: ambil daftar terbaru dari Sheet
+    let perluSync = false;
+    const cek = (j, v) => {
+      if (!v || refDicek[j + ":" + normNama(v)]) return;
+      refDicek[j + ":" + normNama(v)] = true;
+      if (!(referensi[j] || []).some((x) => normNama(x.nama) === normNama(v))) perluSync = true;
+    };
+    list.forEach((it) => { cek("instansi", it.instansi); cek("bagian", it.bagian); });
+    if (perluSync) syncReferensiFromServer();
   }
 
   function mergePengesahan(m, pg) {
@@ -1117,6 +1521,12 @@
     if (!window.Online.hasAdmin()) return Promise.resolve();
     return window.Online.listMeetings().then((res) => {
       const list = res.meetings || [];
+      const dihapus = res.dihapus || [];
+      if (dihapus.length) {
+        meetings = meetings.filter((x) => dihapus.indexOf(x.id) < 0);
+        if (!meetings.find((x) => x.id === activeId)) { activeId = meetings[0] && meetings[0].id; lastSyncAt = null; }
+        ensureMeeting();
+      }
       const pending = [];
       list.forEach((r) => {
         let m = meetings.find((x) => x.id === r.id);
@@ -1192,6 +1602,7 @@
       out.textContent = "✔ Tersambung sebagai penyelenggara.";
       out.className = "set-status ok";
       syncPejabatFromServer();
+      syncReferensiFromServer();
       syncMeetingsFromServer().then(startPolling).catch(() => startPolling());
     }).catch((e) => {
       out.textContent = "✖ " + e.message;
@@ -1371,6 +1782,12 @@
       $("#pvMeta").textContent = meta.join(" · ");
       $("#pvInfo").textContent = info.agenda ? "Agenda: " + info.agenda : "";
       $("#pvInfo").classList.toggle("hidden", !info.agenda);
+      if (res.referensi) {
+        referensi = { instansi: res.referensi.instansi || [], bagian: res.referensi.bagian || [] };
+      }
+      bolehTambahRef = res.bolehTambahReferensi !== false;
+      renderPilih($("#pvInstansiSel"), "");
+      renderPilih($("#pvBagianSel"), "");
       if (peran) {
         if (!pt || !pt.nama) { stop(info.judul || "Daftar Hadir Kegiatan", "Nama " + PERAN_LABEL[peran] + " belum diisi penyelenggara."); return; }
         $("#pvRoleName").textContent = pt.nama;
@@ -1410,7 +1827,10 @@
     $("#pvAgain").addEventListener("click", () => {
       try { if (!peran) localStorage.removeItem(sentKey); } catch (e) { /* abaikan */ }
       form.reset();
-      form.querySelectorAll("input, button").forEach((i) => { i.disabled = false; });
+      form.querySelectorAll("input, button, select").forEach((i) => { i.disabled = false; });
+      setPilih($("#pvInstansiSel"), "");
+      setPilih($("#pvBagianSel"), "");
+      hint($("#pvCariHint"), "Ketuk Cari untuk memakai data dari kehadiran sebelumnya. Kosongkan bila tidak punya.", "");
       showStatus("", "");
       done.classList.add("hidden");
       form.classList.remove("hidden");
@@ -1420,8 +1840,32 @@
         pvPad.onChange = () => $("#pvPlaceholder").classList.toggle("hidden", !pvPad.isEmpty);
         $("#pvPlaceholder").classList.remove("hidden");
       }, 30);
-      $("#pvNama").focus();
+      $("#pvNip").focus();
     });
+
+    const cariPeserta = () => {
+      const nip = $("#pvNip").value.trim();
+      const el = $("#pvCariHint");
+      if (normNip(nip).length < 5) { hint(el, "Tulis NIP/NIDN/NIM dulu (minimal 5 karakter).", "err"); $("#pvNip").focus(); return; }
+      const btn = $("#pvCari");
+      btn.disabled = true;
+      hint(el, "Mencari…", "");
+      window.Online.cari(pvRouteId, nip).then((res) => {
+        if (res.ditemukan) {
+          isiDariData("pv", res.data);
+          hint(el, "Data Anda ditemukan. Periksa, ubah bila ada yang berubah, lalu tanda tangan.", "ok");
+        } else {
+          hint(el, "Belum ada data untuk nomor ini. Silakan isi lengkap; berikutnya cukup ketuk Cari.", "");
+          $("#pvNama").focus();
+        }
+      }).catch((e) => {
+        if (e.code === "DITUTUP") stop($("#pvTitle").textContent, "Pengisian daftar hadir untuk kegiatan ini sudah ditutup oleh penyelenggara.");
+        else hint(el, (e.code === "BATAS" ? "" : "Pencarian gagal: ") + e.message, "err");
+      }).finally(() => { btn.disabled = false; });
+    };
+    $("#pvCari").addEventListener("click", cariPeserta);
+    $("#pvNip").addEventListener("keydown", (ev) => { if (ev.key === "Enter") { ev.preventDefault(); cariPeserta(); } });
+    ["#pvInstansiSel", "#pvBagianSel"].forEach((id) => $(id).addEventListener("change", onPilihChange));
 
     form.addEventListener("submit", (ev) => {
       ev.preventDefault();
@@ -1449,9 +1893,10 @@
         nama: nama,
         nip: $("#pvNip").value.trim(),
         jabatan: $("#pvJabatan").value.trim(),
-        instansi: $("#pvInstansi").value.trim()
+        instansi: getPilih($("#pvInstansiSel")),
+        bagian: getPilih($("#pvBagianSel"))
       };
-      const controls = form.querySelectorAll("input, button");
+      const controls = form.querySelectorAll("input, button, select");
       controls.forEach((i) => { i.disabled = true; });
       showStatus("Mengirim…", "");
       window.Online.submit(pvRouteId, peserta, pvPad.toCompactDataURL()).then(() => {
@@ -1462,7 +1907,7 @@
         controls.forEach((i) => { i.disabled = false; });
         if (e.code === "GANDA") {
           try { localStorage.setItem(sentKey, JSON.stringify({ nama: nama, at: Date.now() })); } catch (x) { /* abaikan */ }
-          showStatus("Nama Anda sudah tercatat hadir sebelumnya, jadi tidak perlu mengisi lagi.", "ok");
+          showStatus(e.message + " Anda tidak perlu mengisi lagi.", "ok");
         } else if (e.code === "DITUTUP") {
           stop($("#pvTitle").textContent, "Pengisian daftar hadir untuk kegiatan ini sudah ditutup oleh penyelenggara.");
         } else {
@@ -1476,6 +1921,13 @@
   function bind() {
     $("#meetingForm").addEventListener("submit", (ev) => { ev.preventDefault(); saveMeeting(); });
     $("#btnResetMeeting").addEventListener("click", saveMeeting);
+    $("#btnDeleteMeeting").addEventListener("click", () => deleteMeeting());
+    $("#btnArsip").addEventListener("click", openArsip);
+    $("#arClose").addEventListener("click", closeArsip);
+    $("#arsipModal").addEventListener("click", (ev) => { if (ev.target.id === "arsipModal") closeArsip(); });
+    $("#arCari").addEventListener("input", renderArsip);
+    $("#arBulan").addEventListener("change", renderArsip);
+    $("#arTahun").addEventListener("change", renderArsip);
     $("#btnNewMeeting").addEventListener("click", newMeeting);
     $("#btnSettings").addEventListener("click", () => openSettings());
     $("#btnRefresh").addEventListener("click", () => {
@@ -1483,6 +1935,7 @@
       refreshFromServer(false);
     });
     $("#meetingSelect").addEventListener("change", (ev) => {
+      if (ev.target.value === "__arsip__") { ev.target.value = activeId; openArsip(); return; }
       activeId = ev.target.value;
       lastSyncAt = null;
       saveState();
@@ -1517,6 +1970,14 @@
     $("#pjCancel").addEventListener("click", () => resetPejabatForm());
     $("#pjClose").addEventListener("click", closePejabatModal);
     $("#pejabatModal").addEventListener("click", (ev) => { if (ev.target.id === "pejabatModal") closePejabatModal(); });
+    ["#pInstansiSel", "#pBagianSel"].forEach((id) => $(id).addEventListener("change", onPilihChange));
+    document.querySelectorAll("[data-kelola-ref]").forEach((b) => b.addEventListener("click", () => openRefModal(b.dataset.kelolaRef)));
+    $("#rfForm").addEventListener("submit", saveRefForm);
+    $("#rfCancel").addEventListener("click", () => resetRefForm());
+    $("#rfClose").addEventListener("click", closeRefModal);
+    $("#refModal").addEventListener("click", (ev) => { if (ev.target.id === "refModal") closeRefModal(); });
+    $("#pCari").addEventListener("click", cariPesertaAdmin);
+    $("#pNip").addEventListener("keydown", (ev) => { if (ev.key === "Enter") { ev.preventDefault(); cariPesertaAdmin(); } });
     document.querySelectorAll(".pg-thumb").forEach((b) => b.addEventListener("click", () => openSignature("peran:" + b.dataset.peran)));
     document.querySelectorAll("[data-copy-peran]").forEach((b) => b.addEventListener("click", () => {
       copyText(officialUrl(currentMeeting(), b.dataset.copyPeran), "Link tanda tangan " + PERAN_LABEL[b.dataset.copyPeran] + " disalin.");
@@ -1567,9 +2028,11 @@
     ensureMeeting();
     bind();
     renderAll();
+    renderSemuaPilih();
     updateSyncChipIdle();
     if (window.Online.hasAdmin()) {
       syncPejabatFromServer();
+      syncReferensiFromServer();
       syncMeetingsFromServer().then(startPolling).catch(() => startPolling());
     }
   }

@@ -16,12 +16,19 @@ Aplikasi online: `https://askar-cmd.github.io/daftar-hadir/`
   tempat, pimpinan rapat, notulis, agenda, info Zoom.
 - 🔗 **Link untuk peserta**: satu link unik per kegiatan, bisa dikirim lewat
   WhatsApp, disalin, atau ditampilkan sebagai **kode QR**.
-- 📱 **Isi sendiri di HP**: peserta mengisi nama, NIP/NIM, jabatan, instansi, dan
+- 📱 **Isi sendiri di HP**: peserta mengisi NIP/NIDN/NIM, nama, jabatan, instansi, bagian, dan
   **tanda tangan dengan jari/stylus**.
+- 🔍 **Tombol Cari**: peserta yang pernah hadir cukup mengetik NIP/NIDN/NIM lalu Cari; nama, jabatan,
+  instansi, dan bagian terisi dari kehadiran sebelumnya dan tetap bisa diubah.
+- 🏢 **Instansi dan Bagian**: dipilih dari daftar; penyelenggara dan peserta bisa menambah nama baru.
 - ☁️ **Tersimpan di Google**: setiap peserta menjadi satu baris di Google Sheet,
   gambar tanda tangan (PNG) tersimpan di folder Drive per kegiatan.
 - 🔄 **Pantau langsung**: daftar peserta di layar penyelenggara diperbarui otomatis.
-- 🚫 **Anti isian ganda**: nama yang sama tidak bisa mengisi dua kali pada kegiatan yang sama.
+- 🚫 **Anti isian ganda**: nama atau NIP/NIDN/NIM yang sama tidak bisa mengisi dua kali pada kegiatan yang sama.
+- 🗂️ **Arsip Rapat**: pilihan kegiatan memuat 5 rapat terakhir; rapat lain dibuka lewat Arsip Rapat
+  (cari, saring per bulan dan tahun, buka, cetak PDF, atau hapus).
+- 🗑️ **Hapus kegiatan**: link peserta langsung tidak berlaku; data di Sheet dan tanda tangan di Drive
+  tetap disimpan sehingga bisa dipulihkan.
 - 🕘 **Zona waktu**: WITA, WIB, atau WIT tercetak di link peserta dan PDF.
 - 🖋️ **Pengesahan**: daftar Pimpinan Rapat dan Notulis (nama + NIP) untuk dipilih, link tanda tangan
   khusus masing-masing, dan blok tanda tangan otomatis di PDF.
@@ -71,12 +78,15 @@ daftar-hadir/
 
 ## 🛠️ Catatan Teknis
 
-- **Data**: lembar `Kegiatan` dan `Peserta` di spreadsheet
+- **Data**: lembar `Kegiatan`, `Peserta`, `Penandatangan`, `Basis Peserta`, dan `Instansi dan Bagian` di spreadsheet
   *Daftar Hadir Kegiatan (Data Aplikasi)*; tanda tangan di folder
   *Daftar Hadir Kegiatan - Tanda Tangan*, satu subfolder per kegiatan.
 - **Keamanan**: peserta hanya bisa membaca judul dan jadwal kegiatan serta mengirim
   daftar hadir. Melihat, mengubah, dan menghapus data memerlukan **Kunci Admin**, yang
   hanya tersimpan di perangkat penyelenggara (tidak ditulis di kode).
+- **Pencarian NIP** hanya berjalan lewat link kegiatan yang masih dibuka, hanya mengembalikan nama,
+  jabatan, instansi, dan bagian, dan dibatasi 150 pencarian per kegiatan per 15 menit.
+- **Kegiatan yang dihapus** ditandai `Dihapus` di Sheet; tanda tangannya tetap di Drive.
 - **Peserta yang dihapus** ditandai `Dihapus` di Sheet dan berkas tanda tangannya
   dipindah ke Sampah Drive (bisa dipulihkan 30 hari).
 - **PDF** memakai kop naskah dinas dan huruf "DH Sans" (turunan Liberation Sans, ukuran setara Arial,

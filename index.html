@@ -25,6 +25,7 @@
         <label for="meetingSelect">Kegiatan aktif</label>
         <select id="meetingSelect" aria-label="Pilih kegiatan"></select>
         <button type="button" id="btnNewMeeting" class="btn btn-primary btn-sm">+ Rapat Baru</button>
+        <button type="button" id="btnArsip" class="btn btn-light btn-sm">🗂 Arsip Rapat</button>
         <button type="button" id="btnSettings" class="btn btn-light btn-sm" title="Pengaturan Google Sheet">⚙ Pengaturan</button>
       </div>
     </div>
@@ -47,20 +48,30 @@
         </div>
         <div class="grid" id="pvFields">
           <div class="field span2">
-            <label for="pvNama">Nama Lengkap *</label>
+            <label for="pvNip">NIP / NIDN / NIM</label>
+            <div class="cari-row">
+              <input type="text" id="pvNip" inputmode="numeric" placeholder="Ketik NIP, NIDN, atau NIM">
+              <button type="button" class="btn btn-primary" id="pvCari">🔍 Cari</button>
+            </div>
+            <small class="cari-hint" id="pvCariHint">Ketuk Cari untuk memakai data dari kehadiran sebelumnya. Kosongkan bila tidak punya.</small>
+          </div>
+          <div class="field span2">
+            <label for="pvNama">Nama Lengkap dengan Gelar *</label>
             <input type="text" id="pvNama" placeholder="Nama Anda">
           </div>
-          <div class="field">
-            <label for="pvNip">NIP / NIM (opsional)</label>
-            <input type="text" id="pvNip" placeholder="mis. 198012312010121001">
-          </div>
-          <div class="field">
+          <div class="field span2">
             <label for="pvJabatan">Jabatan / Profesi</label>
             <input type="text" id="pvJabatan" placeholder="mis. Dosen">
           </div>
-          <div class="field span2">
-            <label for="pvInstansi">Instansi / Unit</label>
-            <input type="text" id="pvInstansi" placeholder="mis. Poltekkes Kemenkes Makassar">
+          <div class="field">
+            <label for="pvInstansiSel">Instansi</label>
+            <select id="pvInstansiSel" data-pilih="instansi"></select>
+            <input type="text" id="pvInstansiBaru" class="pilih-baru hidden" placeholder="Tulis nama instansi baru">
+          </div>
+          <div class="field">
+            <label for="pvBagianSel">Bagian / Unit</label>
+            <select id="pvBagianSel" data-pilih="bagian"></select>
+            <input type="text" id="pvBagianBaru" class="pilih-baru hidden" placeholder="Tulis nama bagian baru">
           </div>
         </div>
 
@@ -71,6 +82,7 @@
           <div id="pvPlaceholder" class="sig-placeholder">Gambar tanda tangan di sini</div>
         </div>
 
+        <p class="pv-consent" id="pvConsent">Dengan menekan Kirim, Anda setuju data dan tanda tangan ini disimpan penyelenggara hanya untuk keperluan daftar hadir kegiatan Poltekkes Kemenkes Makassar, sesuai UU Nomor 27 Tahun 2022 tentang Pelindungan Data Pribadi.</p>
         <div class="form-actions">
           <button type="button" class="btn btn-danger" id="pvClear">⟲ Bersihkan</button>
           <button type="submit" class="btn btn-primary" id="pvSubmit">✔ Kirim Tanda Tangan</button>
@@ -90,7 +102,10 @@
     <section class="card">
       <div class="card-head">
         <h2>1. Data Kegiatan</h2>
-        <button type="button" id="btnResetMeeting" class="btn btn-ghost btn-sm">Simpan / Buat Baru</button>
+        <div class="head-actions">
+          <button type="button" id="btnResetMeeting" class="btn btn-ghost btn-sm">Simpan / Buat Baru</button>
+          <button type="button" id="btnDeleteMeeting" class="btn btn-danger btn-sm">🗑 Hapus Kegiatan</button>
+        </div>
       </div>
       <form id="meetingForm" autocomplete="off">
         <div class="grid">
@@ -196,20 +211,36 @@
       <form id="pesertaForm" class="peserta-form" autocomplete="off">
         <div class="grid">
           <div class="field">
-            <label for="pNama">Nama Lengkap *</label>
-            <input type="text" id="pNama" placeholder="Nama peserta" required>
+            <label for="pNip">NIP / NIDN / NIM</label>
+            <div class="cari-row">
+              <input type="text" id="pNip" inputmode="numeric" placeholder="Ketik lalu Cari">
+              <button type="button" class="btn btn-ghost" id="pCari">🔍 Cari</button>
+            </div>
+            <small class="cari-hint" id="pCariHint"></small>
           </div>
           <div class="field">
-            <label for="pNip">NIP / NIM (opsional)</label>
-            <input type="text" id="pNip" placeholder="mis. 198012312010121001">
+            <label for="pNama">Nama Lengkap dengan Gelar *</label>
+            <input type="text" id="pNama" placeholder="Nama peserta" required>
           </div>
           <div class="field">
             <label for="pJabatan">Jabatan / Profesi</label>
             <input type="text" id="pJabatan" placeholder="mis. Ketua / Dosen">
           </div>
           <div class="field">
-            <label for="pInstansi">Instansi / Unit</label>
-            <input type="text" id="pInstansi" placeholder="mis. Pusbangdik">
+            <label for="pInstansiSel">Instansi</label>
+            <div class="pick-row">
+              <select id="pInstansiSel" data-pilih="instansi"></select>
+              <button type="button" class="btn btn-ghost btn-sm" data-kelola-ref="instansi">Kelola</button>
+            </div>
+            <input type="text" id="pInstansiBaru" class="pilih-baru hidden" placeholder="Tulis nama instansi baru">
+          </div>
+          <div class="field">
+            <label for="pBagianSel">Bagian / Unit</label>
+            <div class="pick-row">
+              <select id="pBagianSel" data-pilih="bagian"></select>
+              <button type="button" class="btn btn-ghost btn-sm" data-kelola-ref="bagian">Kelola</button>
+            </div>
+            <input type="text" id="pBagianBaru" class="pilih-baru hidden" placeholder="Tulis nama bagian baru">
           </div>
         </div>
         <div class="form-actions">
@@ -224,7 +255,7 @@
               <th class="c-no">No</th>
               <th>Nama</th>
               <th>NIP</th>
-              <th>Jabatan / Instansi</th>
+              <th>Jabatan / Bagian / Instansi</th>
               <th class="c-ttd">Tanda Tangan</th>
               <th class="c-aksi">Aksi</th>
             </tr>
@@ -374,6 +405,60 @@
         </div>
       </form>
       <div id="pjList" class="pj-list"></div>
+    </div>
+  </div>
+
+  <!-- ============ Modal Arsip Rapat ============ -->
+  <div id="arsipModal" class="modal-overlay hidden" aria-hidden="true">
+    <div class="modal modal-wide">
+      <div class="modal-head">
+        <div>
+          <h3>Arsip Rapat</h3>
+          <p class="modal-sub">Semua kegiatan, terbaru di atas. Pilihan "Kegiatan aktif" di atas hanya memuat 5 rapat terakhir.</p>
+        </div>
+        <button type="button" id="arClose" class="btn btn-ghost btn-icon" aria-label="Tutup">&times;</button>
+      </div>
+      <div class="arsip-filter">
+        <input type="search" id="arCari" placeholder="Cari nama kegiatan, tempat, atau pimpinan rapat" aria-label="Cari kegiatan">
+        <select id="arBulan" aria-label="Bulan"></select>
+        <select id="arTahun" aria-label="Tahun"></select>
+      </div>
+      <p class="arsip-info" id="arInfo"></p>
+      <div id="arList" class="arsip-list"></div>
+    </div>
+  </div>
+
+  <!-- ============ Modal Daftar Instansi & Bagian ============ -->
+  <div id="refModal" class="modal-overlay hidden" aria-hidden="true">
+    <div class="modal">
+      <div class="modal-head">
+        <div>
+          <h3>Daftar Instansi dan Bagian</h3>
+          <p class="modal-sub">Nama di sini muncul sebagai pilihan bagi penyelenggara dan peserta. Nama baru dari peserta juga masuk ke sini.</p>
+        </div>
+        <button type="button" id="rfClose" class="btn btn-ghost btn-icon" aria-label="Tutup">&times;</button>
+      </div>
+      <form id="rfForm" autocomplete="off">
+        <input type="hidden" id="rfId">
+        <div class="grid">
+          <div class="field">
+            <label for="rfJenis">Jenis</label>
+            <select id="rfJenis">
+              <option value="instansi">Instansi</option>
+              <option value="bagian">Bagian / Unit</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="rfNama">Nama *</label>
+            <input type="text" id="rfNama" placeholder="mis. Poltekkes Kemenkes Makassar">
+          </div>
+        </div>
+        <div class="form-actions">
+          <button type="submit" class="btn btn-primary" id="rfSave">Simpan ke Daftar</button>
+          <button type="button" class="btn btn-ghost hidden" id="rfCancel">Batal Ubah</button>
+        </div>
+      </form>
+      <div id="rfList" class="pj-list"></div>
     </div>
   </div>
 

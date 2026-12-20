@@ -80,6 +80,7 @@
       }, { admin: true });
     },
     listMeetings() { return this.call("listMeetings", {}, { admin: true }); },
+    deleteMeeting(id) { return this.call("deleteMeeting", { id: id }, { admin: true }); },
     listPeserta(id, known) { return this.call("listPeserta", { id: id, known: known || [] }, { admin: true }); },
     /** Tanda tangan Pimpinan Rapat / Notulis: lewat token link, atau sebagai penyelenggara. */
     signOfficial(id, peran, ttd, token) {
@@ -90,6 +91,11 @@
     listPejabat() { return this.call("listPejabat", {}, { admin: true }); },
     savePejabat(item) { return this.call("savePejabat", { item: item }, { admin: true }); },
     deletePejabat(id) { return this.call("deletePejabat", { id: id }, { admin: true }); },
+    /** Cari data peserta dari kehadiran sebelumnya (kunci NIP/NIDN/NIM). */
+    cari(id, nip, asAdmin) { return this.call("cari", { id: id, nip: nip }, { admin: !!asAdmin }); },
+    listReferensi() { return this.call("listReferensi", {}); },
+    saveReferensi(item) { return this.call("saveReferensi", { item: item }, { admin: true }); },
+    deleteReferensi(id) { return this.call("deleteReferensi", { id: id }, { admin: true }); },
     deletePeserta(id, pid) { return this.call("deletePeserta", { id: id, pid: pid }, { admin: true }); },
     /** Kirim kehadiran. asAdmin=true dipakai penyelenggara (pid tetap). */
     submit(id, peserta, ttd, opts) {
