@@ -57,11 +57,13 @@ var JENIS_REFERENSI = { instansi: 'Instansi', bagian: 'Bagian' };
 var PESERTA_BOLEH_TAMBAH_REFERENSI = true;
 
 /** Batas pencarian data peserta lewat link kegiatan (mencegah penebakan NIP). */
-var BATAS_CARI = 150;          // pencarian per kegiatan
+var BATAS_CARI = 3000;         // pencarian per kegiatan (cukup untuk 2.000 peserta)
 var JENDELA_CARI_DETIK = 900;  // dalam 15 menit
 
 var POLA_ID = /^[A-Za-z0-9_-]{4,64}$/;
 var BATAS_TTD = 450000; // panjang maksimum data URL tanda tangan (karakter)
+var GAMBAR_PER_HALAMAN = 150; // gambar tanda tangan per permintaan daftar peserta
+var BATAS_WAKTU_GAMBAR = 20000; // ms; sisanya diambil pada permintaan berikutnya
 
 /* =================== Fungsi yang dijalankan manual =================== */
 
@@ -97,7 +99,7 @@ function gantiKunciAdmin() {
 /* =================== Pintu masuk aplikasi web =================== */
 
 function doGet() {
-  return balas_({ ok: true, app: 'daftar-hadir', versi: 4 });
+  return balas_({ ok: true, app: 'daftar-hadir', versi: 5 });
 }
 
 function doPost(e) {
@@ -107,19 +109,59 @@ function doPost(e) {
   } catch (err) {
     return balas_({ ok: false, error: 'Permintaan tidak dapat dibaca.' });
   }
+  // Kirim daftar hadir: gambar tanda tangan disimpan ke Drive SEBELUM antre kunci,
+  // supaya waktu antre per peserta singkat saat banyak orang mengirim bersamaan.
+  var siap = null;
+  if (req.action === 'submit') {
+    try { siap = siapkanKirim_(req); } catch (err) {
+      return balas_({ ok: false, error: String((err && err.message) || err), code: err && err.code });
+    }
+  }
+  // Permintaan yang hanya membaca tidak perlu antre kunci, supaya peserta yang membuka
+  // link dan pemantauan daftar hadir tidak menghambat peserta yang sedang mengirim.
+  if (bacaSaja_(req)) {
+    try { return balas_(proses_(req)); } catch (err) {
+      return balas_({ ok: false, error: String((err && err.message) || err), code: err && err.code });
+    }
+  }
   var lock = LockService.getScriptLock();
   try {
-    lock.waitLock(25000);
+    lock.waitLock(28000);
   } catch (err) {
-    return balas_({ ok: false, error: 'Server sedang sibuk, silakan coba lagi.' });
+    if (siap && siap.berkas) buangBerkas_(siap.berkas.getId());
+    return balas_({ ok: false, error: 'Server sedang ramai, silakan coba lagi.', code: 'SIBUK' });
   }
   try {
-    return balas_(proses_(req));
+    if (siap) req._siap = siap;
+    var hasil = proses_(req);
+    pastikanLembarTambahan_();
+    return balas_(hasil);
   } catch (err) {
     return balas_({ ok: false, error: String((err && err.message) || err), code: err && err.code });
   } finally {
     lock.releaseLock();
   }
+}
+
+var AKSI_BACA = ['ping', 'info', 'cari', 'listPeserta', 'listMeetings', 'listPejabat', 'listReferensi'];
+
+/**
+ * True bila aksi ini aman dijalankan tanpa kunci (hanya membaca).
+ * Beberapa aksi baca membuat lembar tambahan bila belum ada; selama lembar itu
+ * belum lengkap, aksi tetap dijalankan di dalam kunci.
+ */
+function bacaSaja_(req) {
+  if (AKSI_BACA.indexOf(req.action) < 0) return false;
+  if (req.action === 'ping' || req.action === 'listMeetings' || req.action === 'listPeserta') return true;
+  try {
+    var ss = ambilSpreadsheet_(false);
+    return !!(ss.getSheetByName(SHEET_BASIS) && ss.getSheetByName(SHEET_REFERENSI) && ss.getSheetByName(SHEET_PEJABAT));
+  } catch (e) { return false; }
+}
+
+/** Buat lembar tambahan yang belum ada (dijalankan di dalam kunci). */
+function pastikanLembarTambahan_() {
+  try { sheetBasis_(); sheetReferensi_(); sheetPejabat_(); } catch (e) { /* belum diatur */ }
 }
 
 function proses_(req) {
@@ -171,19 +213,41 @@ function aksiInfo_(req) {
   };
 }
 
-/** Peserta (atau penyelenggara) mengirim daftar hadir + tanda tangan. */
-function aksiKirim_(req) {
+/**
+ * Tahap 1 kirim (di luar kunci): periksa isian dan simpan gambar tanda tangan ke Drive.
+ * Bila folder kegiatan belum ada, gambar disimpan pada tahap 2 (di dalam kunci).
+ */
+function siapkanKirim_(req) {
   var admin = isAdmin_(req);
   var k = cariKegiatan_(req.id);
   if (!k) throw galat_('Kegiatan tidak ditemukan.', 'TIDAK_ADA');
   if (!admin && k.status === 'Ditutup') throw galat_('Pengisian daftar hadir sudah ditutup.', 'DITUTUP');
-
   var p = req.peserta || {};
   var nama = bersih_(p.nama, 120);
   if (!nama) throw galat_('Nama wajib diisi.');
   var ttd = String(req.ttd || '');
   if (ttd.indexOf('data:image/png;base64,') !== 0) throw galat_('Tanda tangan tidak valid.');
   if (ttd.length > BATAS_TTD) throw galat_('Gambar tanda tangan terlalu besar.');
+  var siap = { admin: admin, k: k, nama: nama, ttd: ttd, berkas: null };
+  var idFolder = PropertiesService.getScriptProperties().getProperty('FOLDER_' + k.id);
+  if (idFolder) {
+    try {
+      var folder = DriveApp.getFolderById(idFolder);
+      var namaBerkas = namaBerkas_(nama) + '_' + Utilities.getUuid().slice(0, 6) + '.png';
+      siap.berkas = folder.createFile(Utilities.newBlob(Utilities.base64Decode(ttd.split(',')[1]), 'image/png', namaBerkas));
+    } catch (e) { siap.berkas = null; }
+  }
+  return siap;
+}
+
+/** Peserta (atau penyelenggara) mengirim daftar hadir + tanda tangan (tahap 2, di dalam kunci). */
+function aksiKirim_(req) {
+  var siap = req._siap || siapkanKirim_(req);
+  var admin = siap.admin;
+  var k = siap.k;
+  var p = req.peserta || {};
+  var nama = siap.nama;
+  var ttd = siap.ttd;
 
   var sheet = ambilSheet_(SHEET_PESERTA);
   var data = bacaBaris_(sheet, KOLOM_PESERTA);
@@ -199,19 +263,24 @@ function aksiKirim_(req) {
     if (r.idKegiatan !== k.id || r.status === 'Dihapus') continue;
     if (pidMinta && r.id === pidMinta) { barisLama = r; continue; }
     if (normalNama_(r.nama) === namaKunci) {
+      if (siap.berkas) buangBerkas_(siap.berkas.getId());
       throw galat_('Nama "' + nama + '" sudah tercatat hadir pada kegiatan ini.', 'GANDA');
     }
     if (nipKunci && (r.kunciNomor || normalNip_(r.nip)) === nipKunci) {
+      if (siap.berkas) buangBerkas_(siap.berkas.getId());
       throw galat_((jenisNomor === 'NIK' ? 'NIK ini' : jenisNomor + ' ' + nip) + ' sudah tercatat hadir pada kegiatan ini.', 'GANDA');
     }
   }
 
   var pid = barisLama ? barisLama.id : (pidMinta || ('p' + Utilities.getUuid().replace(/-/g, '').slice(0, 16)));
   var nomor = barisLama ? '' : (hitungAktif_(data, k.id) + 1);
-  var folder = folderKegiatan_(k);
-  var bytes = Utilities.base64Decode(ttd.split(',')[1]);
   var namaBerkas = (nomor ? pad2_(nomor) + '_' : '') + namaBerkas_(nama) + '_' + pid.slice(-6) + '.png';
-  var berkas = folder.createFile(Utilities.newBlob(bytes, 'image/png', namaBerkas));
+  var berkas = siap.berkas;
+  if (berkas) {
+    try { berkas.setName(namaBerkas); } catch (e) { /* nama berkas tidak penting */ }
+  } else {
+    berkas = folderKegiatan_(k).createFile(Utilities.newBlob(Utilities.base64Decode(ttd.split(',')[1]), 'image/png', namaBerkas));
+  }
   if (barisLama && barisLama.idFileTTD) {
     try { DriveApp.getFileById(barisLama.idFileTTD).setTrashed(true); } catch (e) { /* abaikan */ }
   }
@@ -272,6 +341,8 @@ function aksiSimpanKegiatan_(req) {
   });
   if (lama) tulisBaris_(sheet, lama._baris, KOLOM_KEGIATAN, obj);
   else tambahBaris_(sheet, KOLOM_KEGIATAN, obj);
+  // siapkan folder tanda tangan sekarang, supaya kiriman peserta tidak perlu membuatnya
+  try { folderKegiatan_(obj); } catch (e) { /* dibuat nanti saat ada kiriman */ }
   return { ok: true, tokenPimpinan: obj.tokenPimpinan, tokenNotulis: obj.tokenNotulis };
 }
 
@@ -311,6 +382,8 @@ function aksiDaftarPeserta_(req) {
   (req.known || []).forEach(function (x) { sudahAda[x] = true; });
   var data = bacaBaris_(ambilSheet_(SHEET_PESERTA), KOLOM_PESERTA);
   var hasil = [];
+  var mulai = new Date().getTime();
+  var jumlahGambar = 0, lagi = false;
   data.forEach(function (r) {
     if (r.idKegiatan !== req.id || r.status !== 'Aktif') return;
     var item = {
@@ -319,7 +392,11 @@ function aksiDaftarPeserta_(req) {
       sumber: r.sumber, waktuKirim: r.waktuKirim, ts: Number(r.ts) || null
     };
     var kunciCache = r.id + '@' + r.ts;
-    if (!sudahAda[kunciCache] && r.idFileTTD) {
+    var waktuHabis = jumlahGambar >= GAMBAR_PER_HALAMAN || new Date().getTime() - mulai > BATAS_WAKTU_GAMBAR;
+    if (!sudahAda[kunciCache] && r.idFileTTD && waktuHabis) {
+      lagi = true; // gambar ini diambil pada permintaan berikutnya
+    } else if (!sudahAda[kunciCache] && r.idFileTTD) {
+      jumlahGambar++;
       try {
         item.ttd = 'data:image/png;base64,' +
           Utilities.base64Encode(DriveApp.getFileById(r.idFileTTD).getBlob().getBytes());
@@ -342,7 +419,7 @@ function aksiDaftarPeserta_(req) {
       pengesahan[peran] = item;
     });
   }
-  return { ok: true, peserta: hasil, pengesahan: pengesahan };
+  return { ok: true, peserta: hasil, pengesahan: pengesahan, lagi: lagi };
 }
 
 function aksiHapusPeserta_(req) {
