@@ -17,17 +17,45 @@ var ZONA_WAKTU = 'Asia/Makassar';
 
 var SHEET_KEGIATAN = 'Kegiatan';
 var SHEET_PESERTA = 'Peserta';
+var SHEET_PEJABAT = 'Penandatangan';
+var SHEET_BASIS = 'Basis Peserta';
+var SHEET_REFERENSI = 'Instansi dan Bagian';
 
 var KOLOM_KEGIATAN = ['id', 'judul', 'tanggal', 'waktuMulai', 'waktuSelesai', 'mode', 'tempat',
-  'pimpinan', 'notulis', 'agenda', 'linkZoom', 'idRapat', 'passcode', 'status', 'dibuat', 'diubah'];
+  'pimpinan', 'notulis', 'agenda', 'linkZoom', 'idRapat', 'passcode', 'status', 'dibuat', 'diubah', 'zonaWaktu',
+  'pimpinanNip', 'notulisNip', 'tokenPimpinan', 'tokenNotulis',
+  'ttdPimpinanFile', 'ttdPimpinanTs', 'ttdNotulisFile', 'ttdNotulisTs'];
 var KOLOM_PESERTA = ['id', 'idKegiatan', 'waktuKirim', 'ts', 'nama', 'nip', 'jabatan', 'instansi',
-  'sumber', 'status', 'idFileTTD', 'linkTTD'];
+  'sumber', 'status', 'idFileTTD', 'linkTTD', 'bagian'];
 
 var JUDUL_KOLOM_KEGIATAN = ['ID Kegiatan', 'Nama Kegiatan', 'Tanggal', 'Waktu Mulai', 'Waktu Selesai',
   'Mode', 'Tempat', 'Pimpinan Rapat', 'Notulis', 'Agenda', 'Link Zoom', 'ID Rapat', 'Passcode',
-  'Status Pengisian', 'Dibuat', 'Diubah'];
+  'Status Pengisian', 'Dibuat', 'Diubah', 'Zona Waktu',
+  'NIP Pimpinan Rapat', 'NIP Notulis', 'Token Link Pimpinan', 'Token Link Notulis',
+  'ID Berkas TTD Pimpinan', 'Waktu TTD Pimpinan (ms)', 'ID Berkas TTD Notulis', 'Waktu TTD Notulis (ms)'];
 var JUDUL_KOLOM_PESERTA = ['ID Peserta', 'ID Kegiatan', 'Waktu Kirim', 'Cap Waktu (ms)', 'Nama',
-  'NIP / NIM', 'Jabatan', 'Instansi', 'Sumber', 'Status', 'ID Berkas TTD', 'Link Tanda Tangan'];
+  'NIP / NIM', 'Jabatan', 'Instansi', 'Sumber', 'Status', 'ID Berkas TTD', 'Link Tanda Tangan', 'Bagian'];
+
+var KOLOM_PEJABAT = ['id', 'peran', 'nama', 'nip', 'status', 'diubah'];
+var JUDUL_KOLOM_PEJABAT = ['ID', 'Peran', 'Nama', 'NIP', 'Status', 'Diubah'];
+var PERAN = { pimpinan: 'Pimpinan', notulis: 'Notulis' };
+
+/** Basis data peserta: satu baris per NIP/NIDN/NIM, diperbarui setiap kali peserta mengisi daftar hadir. */
+var KOLOM_BASIS = ['kunci', 'nip', 'nama', 'jabatan', 'instansi', 'bagian', 'diubah', 'jumlahHadir'];
+var JUDUL_KOLOM_BASIS = ['Kunci (NIP tanpa spasi)', 'NIP / NIDN / NIM', 'Nama', 'Jabatan', 'Instansi', 'Bagian',
+  'Terakhir Diperbarui', 'Jumlah Kehadiran'];
+
+/** Daftar pilihan Instansi dan Bagian. */
+var KOLOM_REFERENSI = ['id', 'jenis', 'nama', 'status', 'sumber', 'diubah'];
+var JUDUL_KOLOM_REFERENSI = ['ID', 'Jenis', 'Nama', 'Status', 'Ditambahkan Oleh', 'Diubah'];
+var JENIS_REFERENSI = { instansi: 'Instansi', bagian: 'Bagian' };
+
+/** Peserta boleh menambah nama Instansi/Bagian baru (keputusan Pak Askar, 20 Des 2026). */
+var PESERTA_BOLEH_TAMBAH_REFERENSI = true;
+
+/** Batas pencarian data peserta lewat link kegiatan (mencegah penebakan NIP). */
+var BATAS_CARI = 150;          // pencarian per kegiatan
+var JENDELA_CARI_DETIK = 900;  // dalam 15 menit
 
 var POLA_ID = /^[A-Za-z0-9_-]{4,64}$/;
 var BATAS_TTD = 450000; // panjang maksimum data URL tanda tangan (karakter)
@@ -66,7 +94,7 @@ function gantiKunciAdmin() {
 /* =================== Pintu masuk aplikasi web =================== */
 
 function doGet() {
-  return balas_({ ok: true, app: 'daftar-hadir', versi: 1 });
+  return balas_({ ok: true, app: 'daftar-hadir', versi: 4 });
 }
 
 function doPost(e) {
@@ -98,8 +126,17 @@ function proses_(req) {
     case 'submit': return aksiKirim_(req);
     case 'saveMeeting': wajibAdmin_(req); return aksiSimpanKegiatan_(req);
     case 'listMeetings': wajibAdmin_(req); return aksiDaftarKegiatan_();
+    case 'deleteMeeting': wajibAdmin_(req); return aksiHapusKegiatan_(req);
     case 'listPeserta': wajibAdmin_(req); return aksiDaftarPeserta_(req);
     case 'deletePeserta': wajibAdmin_(req); return aksiHapusPeserta_(req);
+    case 'signOfficial': return aksiTtdPengesahan_(req);
+    case 'listPejabat': wajibAdmin_(req); return aksiDaftarPejabat_();
+    case 'savePejabat': wajibAdmin_(req); return aksiSimpanPejabat_(req);
+    case 'deletePejabat': wajibAdmin_(req); return aksiHapusPejabat_(req);
+    case 'cari': return aksiCari_(req);
+    case 'listReferensi': return aksiDaftarReferensi_();
+    case 'saveReferensi': wajibAdmin_(req); return aksiSimpanReferensi_(req);
+    case 'deleteReferensi': wajibAdmin_(req); return aksiHapusReferensi_(req);
     default: throw galat_('Aksi tidak dikenal.');
   }
 }
@@ -110,11 +147,22 @@ function proses_(req) {
 function aksiInfo_(req) {
   var k = cariKegiatan_(req.id);
   if (!k) throw galat_('Kegiatan tidak ditemukan.', 'TIDAK_ADA');
+  var penandatangan = null;
+  if (req.peran) {
+    var peran = cekTokenPeran_(k, req.peran, req.k);
+    penandatangan = {
+      peran: peran, nama: k[peran], nip: k[peran + 'Nip'],
+      sudah: !!k['ttd' + kapital_(peran) + 'File']
+    };
+  }
   return {
     ok: true,
+    penandatangan: penandatangan,
+    referensi: penandatangan ? null : daftarReferensi_(),
+    bolehTambahReferensi: PESERTA_BOLEH_TAMBAH_REFERENSI,
     info: {
       id: k.id, judul: k.judul, tanggal: k.tanggal, waktuMulai: k.waktuMulai,
-      waktuSelesai: k.waktuSelesai, mode: k.mode, tempat: k.tempat, agenda: k.agenda,
+      waktuSelesai: k.waktuSelesai, zonaWaktu: k.zonaWaktu || 'WITA', mode: k.mode, tempat: k.tempat, agenda: k.agenda,
       status: k.status || 'Dibuka'
     }
   };
@@ -138,6 +186,8 @@ function aksiKirim_(req) {
   var data = bacaBaris_(sheet, KOLOM_PESERTA);
   var pidMinta = admin && POLA_ID.test(String(req.pid || '')) ? String(req.pid) : '';
   var namaKunci = normalNama_(nama);
+  var nip = bersih_(p.nip, 40);
+  var nipKunci = normalNip_(nip);
 
   var barisLama = null;
   for (var i = 0; i < data.length; i++) {
@@ -146,6 +196,9 @@ function aksiKirim_(req) {
     if (pidMinta && r.id === pidMinta) { barisLama = r; continue; }
     if (normalNama_(r.nama) === namaKunci) {
       throw galat_('Nama "' + nama + '" sudah tercatat hadir pada kegiatan ini.', 'GANDA');
+    }
+    if (nipKunci && normalNip_(r.nip) === nipKunci) {
+      throw galat_('NIP/NIDN/NIM ' + nip + ' sudah tercatat hadir pada kegiatan ini.', 'GANDA');
     }
   }
 
@@ -164,12 +217,20 @@ function aksiKirim_(req) {
     id: pid, idKegiatan: k.id,
     waktuKirim: Utilities.formatDate(sekarang, ZONA_WAKTU, 'yyyy-MM-dd HH:mm:ss'),
     ts: String(sekarang.getTime()),
-    nama: nama, nip: bersih_(p.nip, 40), jabatan: bersih_(p.jabatan, 150), instansi: bersih_(p.instansi, 150),
+    nama: nama, nip: nip, jabatan: bersih_(p.jabatan, 150), instansi: bersih_(p.instansi, 150),
     sumber: admin ? 'Penyelenggara' : 'Link peserta', status: 'Aktif',
-    idFileTTD: berkas.getId(), linkTTD: berkas.getUrl()
+    idFileTTD: berkas.getId(), linkTTD: berkas.getUrl(), bagian: bersih_(p.bagian, 150)
   };
+  pastikanJudulKolom_(sheet, JUDUL_KOLOM_PESERTA);
   if (barisLama) tulisBaris_(sheet, barisLama._baris, KOLOM_PESERTA, obj);
   else tambahBaris_(sheet, KOLOM_PESERTA, obj);
+  try {
+    simpanBasis_(obj, !barisLama);
+    if (admin || PESERTA_BOLEH_TAMBAH_REFERENSI) {
+      tambahReferensiBila_('instansi', obj.instansi, admin ? 'Penyelenggara' : 'Peserta');
+      tambahReferensiBila_('bagian', obj.bagian, admin ? 'Penyelenggara' : 'Peserta');
+    }
+  } catch (e) { /* daftar hadir tetap tersimpan walau basis data gagal diperbarui */ }
   return { ok: true, id: pid, ts: Number(obj.ts) };
 }
 
@@ -177,9 +238,11 @@ function aksiSimpanKegiatan_(req) {
   var m = req.meeting || {};
   if (!POLA_ID.test(String(m.id || ''))) throw galat_('ID kegiatan tidak valid.');
   var sheet = ambilSheet_(SHEET_KEGIATAN);
+  pastikanJudulKolom_(sheet, JUDUL_KOLOM_KEGIATAN);
   var data = bacaBaris_(sheet, KOLOM_KEGIATAN);
   var lama = null;
   for (var i = 0; i < data.length; i++) if (data[i].id === m.id) { lama = data[i]; break; }
+  if (lama && lama.status === 'Dihapus') throw galat_('Kegiatan ini sudah dihapus.', 'DIHAPUS');
   var stempel = Utilities.formatDate(new Date(), ZONA_WAKTU, 'yyyy-MM-dd HH:mm:ss');
   var obj = {
     id: m.id,
@@ -188,16 +251,53 @@ function aksiSimpanKegiatan_(req) {
     pimpinan: bersih_(m.pimpinan, 150), notulis: bersih_(m.notulis, 150), agenda: bersih_(m.agenda, 3000),
     linkZoom: bersih_(m.linkZoom, 500), idRapat: bersih_(m.idRapat, 60), passcode: bersih_(m.passcode, 60),
     status: m.status === 'Ditutup' ? 'Ditutup' : 'Dibuka',
-    dibuat: lama ? lama.dibuat : stempel, diubah: stempel
+    dibuat: lama ? lama.dibuat : stempel, diubah: stempel,
+    zonaWaktu: ['WITA', 'WIB', 'WIT'].indexOf(m.zonaWaktu) >= 0 ? m.zonaWaktu : 'WITA',
+    pimpinanNip: bersih_(m.pimpinanNip, 40), notulisNip: bersih_(m.notulisNip, 40),
+    tokenPimpinan: (lama && lama.tokenPimpinan) || buatToken_(),
+    tokenNotulis: (lama && lama.tokenNotulis) || buatToken_()
   };
+  ['pimpinan', 'notulis'].forEach(function (peran) {
+    var K = kapital_(peran);
+    var tetap = lama && normalNama_(lama[peran]) === normalNama_(obj[peran]);
+    obj['ttd' + K + 'File'] = tetap ? lama['ttd' + K + 'File'] : '';
+    obj['ttd' + K + 'Ts'] = tetap ? lama['ttd' + K + 'Ts'] : '';
+    // Penandatangan diganti: tanda tangan lama tidak berlaku lagi
+    if (lama && !tetap && lama['ttd' + K + 'File']) buangBerkas_(lama['ttd' + K + 'File']);
+  });
   if (lama) tulisBaris_(sheet, lama._baris, KOLOM_KEGIATAN, obj);
   else tambahBaris_(sheet, KOLOM_KEGIATAN, obj);
-  return { ok: true };
+  return { ok: true, tokenPimpinan: obj.tokenPimpinan, tokenNotulis: obj.tokenNotulis };
 }
 
 function aksiDaftarKegiatan_() {
   var data = bacaBaris_(ambilSheet_(SHEET_KEGIATAN), KOLOM_KEGIATAN);
-  return { ok: true, meetings: data.map(function (r) { delete r._baris; return r; }) };
+  var aktif = [], dihapus = [];
+  data.forEach(function (r) {
+    delete r._baris;
+    if (r.status === 'Dihapus') dihapus.push(r.id); else aktif.push(r);
+  });
+  return { ok: true, meetings: aktif, dihapus: dihapus };
+}
+
+/**
+ * Menghapus kegiatan: baris ditandai "Dihapus" di Sheet dan link peserta tidak berlaku lagi.
+ * Daftar hadir dan tanda tangan di Drive TIDAK dibuang, jadi masih bisa dipulihkan
+ * dengan mengubah kolom "Status Pengisian" kembali menjadi "Dibuka" atau "Ditutup".
+ */
+function aksiHapusKegiatan_(req) {
+  if (!POLA_ID.test(String(req.id || ''))) throw galat_('ID kegiatan tidak valid.');
+  var sheet = ambilSheet_(SHEET_KEGIATAN);
+  var data = bacaBaris_(sheet, KOLOM_KEGIATAN);
+  for (var i = 0; i < data.length; i++) {
+    if (data[i].id === req.id) {
+      data[i].status = 'Dihapus';
+      data[i].diubah = Utilities.formatDate(new Date(), ZONA_WAKTU, 'yyyy-MM-dd HH:mm:ss');
+      tulisBaris_(sheet, data[i]._baris, KOLOM_KEGIATAN, data[i]);
+      return { ok: true };
+    }
+  }
+  return { ok: true, tidakAda: true };
 }
 
 /** Daftar peserta aktif. Gambar TTD hanya dikirim untuk ID yang belum dimiliki aplikasi. */
@@ -209,7 +309,7 @@ function aksiDaftarPeserta_(req) {
   data.forEach(function (r) {
     if (r.idKegiatan !== req.id || r.status !== 'Aktif') return;
     var item = {
-      id: r.id, nama: r.nama, nip: r.nip, jabatan: r.jabatan, instansi: r.instansi,
+      id: r.id, nama: r.nama, nip: r.nip, jabatan: r.jabatan, instansi: r.instansi, bagian: r.bagian,
       sumber: r.sumber, waktuKirim: r.waktuKirim, ts: Number(r.ts) || null
     };
     var kunciCache = r.id + '@' + r.ts;
@@ -221,7 +321,22 @@ function aksiDaftarPeserta_(req) {
     }
     hasil.push(item);
   });
-  return { ok: true, peserta: hasil };
+  var pengesahan = {};
+  var k = cariKegiatan_(req.id);
+  if (k) {
+    ['pimpinan', 'notulis'].forEach(function (peran) {
+      var K = kapital_(peran), fid = k['ttd' + K + 'File'], ts = k['ttd' + K + 'Ts'];
+      var item = { ts: Number(ts) || null };
+      if (fid && !sudahAda[peran + '@' + ts]) {
+        try {
+          item.ttd = 'data:image/png;base64,' + Utilities.base64Encode(DriveApp.getFileById(fid).getBlob().getBytes());
+        } catch (e) { item.ts = null; }
+      }
+      if (!fid) item.ts = null;
+      pengesahan[peran] = item;
+    });
+  }
+  return { ok: true, peserta: hasil, pengesahan: pengesahan };
 }
 
 function aksiHapusPeserta_(req) {
@@ -241,7 +356,233 @@ function aksiHapusPeserta_(req) {
   return { ok: true, tidakAda: true };
 }
 
+/** Tanda tangan Pimpinan Rapat / Notulis lewat link khusus (atau oleh penyelenggara). */
+function aksiTtdPengesahan_(req) {
+  var k = cariKegiatan_(req.id);
+  if (!k) throw galat_('Kegiatan tidak ditemukan.', 'TIDAK_ADA');
+  var peran = isAdmin_(req) ? cekPeran_(req.peran) : cekTokenPeran_(k, req.peran, req.k);
+  if (!k[peran]) throw galat_('Nama ' + (peran === 'pimpinan' ? 'Pimpinan Rapat' : 'Notulis') + ' belum diisi penyelenggara.');
+  var ttd = String(req.ttd || '');
+  if (ttd.indexOf('data:image/png;base64,') !== 0) throw galat_('Tanda tangan tidak valid.');
+  if (ttd.length > BATAS_TTD) throw galat_('Gambar tanda tangan terlalu besar.');
+  var K = kapital_(peran);
+  var folder = folderKegiatan_(k);
+  var nama = '00_TTD_' + (peran === 'pimpinan' ? 'Pimpinan_Rapat_' : 'Notulis_') + namaBerkas_(k[peran]) + '.png';
+  var berkas = folder.createFile(Utilities.newBlob(Utilities.base64Decode(ttd.split(',')[1]), 'image/png', nama));
+  if (k['ttd' + K + 'File']) buangBerkas_(k['ttd' + K + 'File']);
+  var ts = String(new Date().getTime());
+  k['ttd' + K + 'File'] = berkas.getId();
+  k['ttd' + K + 'Ts'] = ts;
+  var sheet = ambilSheet_(SHEET_KEGIATAN);
+  pastikanJudulKolom_(sheet, JUDUL_KOLOM_KEGIATAN);
+  tulisBaris_(sheet, k._baris, KOLOM_KEGIATAN, k);
+  return { ok: true, ts: Number(ts) };
+}
+
+/* =================== Daftar Pimpinan Rapat & Notulis =================== */
+
+function sheetPejabat_() {
+  var ss = ambilSpreadsheet_(false);
+  var sheet = ss.getSheetByName(SHEET_PEJABAT);
+  if (!sheet) siapkanSheet_(sheet = ss.insertSheet(), SHEET_PEJABAT, JUDUL_KOLOM_PEJABAT);
+  return sheet;
+}
+function aksiDaftarPejabat_() {
+  var data = bacaBaris_(sheetPejabat_(), KOLOM_PEJABAT).filter(function (r) { return r.status !== 'Dihapus'; });
+  return { ok: true, pejabat: data.map(function (r) { return { id: r.id, peran: r.peran, nama: r.nama, nip: r.nip }; }) };
+}
+function aksiSimpanPejabat_(req) {
+  var it = req.item || {};
+  if (!POLA_ID.test(String(it.id || ''))) throw galat_('ID tidak valid.');
+  var peran = it.peran === 'Notulis' ? 'Notulis' : 'Pimpinan';
+  var nama = bersih_(it.nama, 150);
+  if (!nama) throw galat_('Nama wajib diisi.');
+  var sheet = sheetPejabat_();
+  var data = bacaBaris_(sheet, KOLOM_PEJABAT);
+  var obj = { id: it.id, peran: peran, nama: nama, nip: bersih_(it.nip, 40), status: 'Aktif',
+    diubah: Utilities.formatDate(new Date(), ZONA_WAKTU, 'yyyy-MM-dd HH:mm:ss') };
+  for (var i = 0; i < data.length; i++) {
+    if (data[i].id === it.id) { tulisBaris_(sheet, data[i]._baris, KOLOM_PEJABAT, obj); return { ok: true }; }
+  }
+  tambahBaris_(sheet, KOLOM_PEJABAT, obj);
+  return { ok: true };
+}
+function aksiHapusPejabat_(req) {
+  var sheet = sheetPejabat_();
+  var data = bacaBaris_(sheet, KOLOM_PEJABAT);
+  for (var i = 0; i < data.length; i++) {
+    if (data[i].id === req.id) {
+      data[i].status = 'Dihapus';
+      tulisBaris_(sheet, data[i]._baris, KOLOM_PEJABAT, data[i]);
+    }
+  }
+  return { ok: true };
+}
+
+/* =================== Basis data peserta (kunci NIP/NIDN/NIM) =================== */
+
+/**
+ * Mencari data peserta dari kehadiran sebelumnya.
+ * Hanya lewat kegiatan yang ada dan masih dibuka, hanya mengembalikan nama, jabatan,
+ * instansi, dan bagian, serta dibatasi jumlahnya per kegiatan.
+ */
+function aksiCari_(req) {
+  var admin = isAdmin_(req);
+  var k = cariKegiatan_(req.id);
+  if (!k) throw galat_('Kegiatan tidak ditemukan.', 'TIDAK_ADA');
+  if (!admin && k.status === 'Ditutup') throw galat_('Pengisian daftar hadir sudah ditutup.', 'DITUTUP');
+  var kunci = normalNip_(req.nip);
+  if (!/^[0-9A-Z]{5,30}$/.test(kunci)) throw galat_('Tulis NIP/NIDN/NIM dengan benar (angka/huruf, minimal 5 karakter).');
+  if (!admin) {
+    var cache = CacheService.getScriptCache();
+    var ck = 'cari_' + k.id;
+    var n = Number(cache.get(ck) || 0) + 1;
+    if (n > BATAS_CARI) throw galat_('Terlalu banyak pencarian. Silakan isi data secara manual.', 'BATAS');
+    cache.put(ck, String(n), JENDELA_CARI_DETIK);
+  }
+  var ss = ambilSpreadsheet_(false);
+  var sheet = ss.getSheetByName(SHEET_BASIS);
+  if (!sheet) return { ok: true, ditemukan: false };
+  var data = bacaBaris_(sheet, KOLOM_BASIS);
+  for (var i = 0; i < data.length; i++) {
+    if (data[i].kunci === kunci) {
+      var r = data[i];
+      return { ok: true, ditemukan: true, data: { nama: r.nama, jabatan: r.jabatan, instansi: r.instansi, bagian: r.bagian } };
+    }
+  }
+  return { ok: true, ditemukan: false };
+}
+
+function sheetBasis_() {
+  var ss = ambilSpreadsheet_(false);
+  var sheet = ss.getSheetByName(SHEET_BASIS);
+  if (!sheet) siapkanSheet_(sheet = ss.insertSheet(), SHEET_BASIS, JUDUL_KOLOM_BASIS);
+  return sheet;
+}
+
+/** Menambah atau memperbarui data peserta di basis data (hanya bila NIP/NIDN/NIM diisi). */
+function simpanBasis_(p, hadirBaru) {
+  var kunci = normalNip_(p.nip);
+  if (!kunci || kunci.length < 5) return;
+  var sheet = sheetBasis_();
+  var data = bacaBaris_(sheet, KOLOM_BASIS);
+  var obj = { kunci: kunci, nip: p.nip, nama: p.nama, jabatan: p.jabatan, instansi: p.instansi, bagian: p.bagian,
+    diubah: Utilities.formatDate(new Date(), ZONA_WAKTU, 'yyyy-MM-dd HH:mm:ss'), jumlahHadir: '1' };
+  for (var i = 0; i < data.length; i++) {
+    if (data[i].kunci === kunci) {
+      obj.jumlahHadir = String((Number(data[i].jumlahHadir) || 0) + (hadirBaru ? 1 : 0));
+      tulisBaris_(sheet, data[i]._baris, KOLOM_BASIS, obj);
+      return;
+    }
+  }
+  tambahBaris_(sheet, KOLOM_BASIS, obj);
+}
+
+/* =================== Daftar Instansi dan Bagian =================== */
+
+function sheetReferensi_() {
+  var ss = ambilSpreadsheet_(false);
+  var sheet = ss.getSheetByName(SHEET_REFERENSI);
+  if (!sheet) siapkanSheet_(sheet = ss.insertSheet(), SHEET_REFERENSI, JUDUL_KOLOM_REFERENSI);
+  return sheet;
+}
+function daftarReferensi_() {
+  var hasil = { instansi: [], bagian: [] };
+  var ss = ambilSpreadsheet_(false);
+  var sheet = ss.getSheetByName(SHEET_REFERENSI);
+  if (!sheet) return hasil;
+  bacaBaris_(sheet, KOLOM_REFERENSI).forEach(function (r) {
+    if (r.status === 'Dihapus') return;
+    var jenis = r.jenis === 'Bagian' ? 'bagian' : 'instansi';
+    hasil[jenis].push({ id: r.id, nama: r.nama });
+  });
+  ['instansi', 'bagian'].forEach(function (j) {
+    hasil[j].sort(function (a, b) { return a.nama.localeCompare(b.nama, 'id'); });
+  });
+  return hasil;
+}
+function aksiDaftarReferensi_() {
+  return { ok: true, referensi: daftarReferensi_(), bolehTambahReferensi: PESERTA_BOLEH_TAMBAH_REFERENSI };
+}
+function jenisReferensi_(j) {
+  if (!JENIS_REFERENSI[j]) throw galat_('Jenis daftar tidak dikenal.');
+  return j;
+}
+/** Menambah nama baru ke daftar bila belum ada (dipakai saat daftar hadir dikirim). */
+function tambahReferensiBila_(jenis, nama, sumber) {
+  nama = bersih_(nama, 150);
+  if (!nama) return;
+  var sheet = sheetReferensi_();
+  var data = bacaBaris_(sheet, KOLOM_REFERENSI);
+  var kunci = normalNama_(nama);
+  for (var i = 0; i < data.length; i++) {
+    if (data[i].jenis === JENIS_REFERENSI[jenis] && normalNama_(data[i].nama) === kunci) {
+      if (data[i].status === 'Dihapus' && sumber === 'Penyelenggara') {
+        data[i].status = 'Aktif';
+        tulisBaris_(sheet, data[i]._baris, KOLOM_REFERENSI, data[i]);
+      }
+      return;
+    }
+  }
+  tambahBaris_(sheet, KOLOM_REFERENSI, {
+    id: 'r' + Utilities.getUuid().replace(/-/g, '').slice(0, 12), jenis: JENIS_REFERENSI[jenis], nama: nama,
+    status: 'Aktif', sumber: sumber, diubah: Utilities.formatDate(new Date(), ZONA_WAKTU, 'yyyy-MM-dd HH:mm:ss')
+  });
+}
+function aksiSimpanReferensi_(req) {
+  var it = req.item || {};
+  var jenis = jenisReferensi_(it.jenis);
+  var nama = bersih_(it.nama, 150);
+  if (!nama) throw galat_('Nama wajib diisi.');
+  var sheet = sheetReferensi_();
+  var data = bacaBaris_(sheet, KOLOM_REFERENSI);
+  var kunci = normalNama_(nama);
+  for (var i = 0; i < data.length; i++) {
+    var r = data[i];
+    if (r.id !== it.id && r.status !== 'Dihapus' && r.jenis === JENIS_REFERENSI[jenis] && normalNama_(r.nama) === kunci) {
+      throw galat_('"' + nama + '" sudah ada di daftar ' + JENIS_REFERENSI[jenis] + '.', 'GANDA');
+    }
+  }
+  var waktu = Utilities.formatDate(new Date(), ZONA_WAKTU, 'yyyy-MM-dd HH:mm:ss');
+  if (it.id && POLA_ID.test(String(it.id))) {
+    for (var j = 0; j < data.length; j++) {
+      if (data[j].id === it.id) {
+        data[j].nama = nama; data[j].jenis = JENIS_REFERENSI[jenis]; data[j].status = 'Aktif'; data[j].diubah = waktu;
+        tulisBaris_(sheet, data[j]._baris, KOLOM_REFERENSI, data[j]);
+        return { ok: true, id: it.id };
+      }
+    }
+  }
+  var id = it.id && POLA_ID.test(String(it.id)) ? String(it.id) : 'r' + Utilities.getUuid().replace(/-/g, '').slice(0, 12);
+  tambahBaris_(sheet, KOLOM_REFERENSI, { id: id, jenis: JENIS_REFERENSI[jenis], nama: nama, status: 'Aktif',
+    sumber: 'Penyelenggara', diubah: waktu });
+  return { ok: true, id: id };
+}
+function aksiHapusReferensi_(req) {
+  var sheet = sheetReferensi_();
+  var data = bacaBaris_(sheet, KOLOM_REFERENSI);
+  for (var i = 0; i < data.length; i++) {
+    if (data[i].id === req.id) {
+      data[i].status = 'Dihapus';
+      tulisBaris_(sheet, data[i]._baris, KOLOM_REFERENSI, data[i]);
+    }
+  }
+  return { ok: true };
+}
+
 /* =================== Pembantu: hak akses =================== */
+
+function cekPeran_(peran) {
+  if (peran !== 'pimpinan' && peran !== 'notulis') throw galat_('Peran tidak dikenal.');
+  return peran;
+}
+/** Link tanda tangan Pimpinan/Notulis hanya berlaku dengan token kegiatan yang benar. */
+function cekTokenPeran_(k, peran, token) {
+  cekPeran_(peran);
+  var benar = k['token' + kapital_(peran)];
+  if (!benar || String(token || '') !== benar) throw galat_('Link tanda tangan ini tidak berlaku.', 'TOKEN');
+  return peran;
+}
 
 function isAdmin_(req) {
   var kunci = PropertiesService.getScriptProperties().getProperty('ADMIN_KEY');
@@ -273,6 +614,18 @@ function siapkanSheet_(sheet, nama, judul) {
     .setFontWeight('bold').setBackground('#0b3d91').setFontColor('#ffffff');
   sheet.setFrozenRows(1);
   sheet.getRange(1, 1, sheet.getMaxRows(), judul.length).setNumberFormat('@');
+}
+
+/** Menambahkan judul kolom baru (mis. Zona Waktu) pada Sheet lama tanpa mengubah data. */
+function pastikanJudulKolom_(sheet, judul) {
+  var ada = sheet.getRange(1, 1, 1, judul.length).getDisplayValues()[0];
+  for (var c = 0; c < judul.length; c++) {
+    if (!ada[c]) {
+      sheet.getRange(1, c + 1).setValue(judul[c]).setFontWeight('bold')
+        .setBackground('#0b3d91').setFontColor('#ffffff');
+      sheet.getRange(1, c + 1, sheet.getMaxRows(), 1).setNumberFormat('@');
+    }
+  }
 }
 
 function ambilSheet_(nama) {
@@ -333,10 +686,11 @@ function tulisBaris_(sheet, baris, kolom, obj) {
   rng.setValues([keBaris_(kolom, obj)]);
 }
 
+/** Kegiatan yang masih berlaku (yang ditandai "Dihapus" dianggap tidak ada). */
 function cariKegiatan_(id) {
   if (!POLA_ID.test(String(id || ''))) return null;
   var data = bacaBaris_(ambilSheet_(SHEET_KEGIATAN), KOLOM_KEGIATAN);
-  for (var i = 0; i < data.length; i++) if (data[i].id === id) return data[i];
+  for (var i = 0; i < data.length; i++) if (data[i].id === id) return data[i].status === 'Dihapus' ? null : data[i];
   return null;
 }
 
@@ -365,10 +719,18 @@ function bersih_(s, maks) {
 function normalNama_(s) {
   return String(s || '').toLowerCase().replace(/^'/, '').replace(/[^a-z0-9\u00c0-\u024f]+/g, ' ').trim();
 }
+function normalNip_(s) {
+  return String(s || '').toUpperCase().replace(/^'/, '').replace(/[^0-9A-Z]/g, '');
+}
 function namaBerkas_(s) {
   return String(s || 'peserta').replace(/[\\\/:*?"<>|']+/g, '').replace(/\s+/g, '_').slice(0, 60) || 'peserta';
 }
 function pad2_(n) { return (n < 10 ? '0' : '') + n; }
+function kapital_(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
+function buatToken_() { return Utilities.getUuid().replace(/-/g, '').slice(0, 20); }
+function buangBerkas_(id) {
+  try { DriveApp.getFileById(id).setTrashed(true); } catch (e) { /* abaikan */ }
+}
 function buatKunci_() {
   return Utilities.getUuid().replace(/-/g, '').slice(0, 12).toUpperCase();
 }
