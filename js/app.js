@@ -467,29 +467,32 @@
     if (L.blu) doc.addImage(L.blu, "PNG", margin, 6, 15, 15);
     if (L.poltekkes) doc.addImage(L.poltekkes, "PNG", pageW - margin - 46, 7.4, 46, 12.2);
 
-    // Nama lembaga
+    // Nama lembaga & alamat
     doc.setTextColor(11, 61, 145);
     doc.setFont("helvetica", "bold");
-    doc.setFontSize(8);
-    doc.text("KEMENTERIAN KESEHATAN REPUBLIK INDONESIA", pageW / 2, 23.5, { align: "center" });
+    doc.setFontSize(7.5);
+    doc.text("KEMENTERIAN KESEHATAN REPUBLIK INDONESIA", pageW / 2, 22.8, { align: "center" });
     doc.setFontSize(10);
-    doc.text("POLITEKNIK KESEHATAN KEMENKES MAKASSAR", pageW / 2, 27.8, { align: "center" });
+    doc.text("POLITEKNIK KESEHATAN KEMENKES MAKASSAR", pageW / 2, 26.6, { align: "center" });
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(7.5);
+    doc.text("Alamat: Jl. Wijaya Kusuma Raya No. 46 Banta-bantaeng Makassar, 90222", pageW / 2, 30.8, { align: "center" });
 
     // Header biru
     doc.setFillColor(11, 61, 145);
-    doc.rect(0, 30, pageW, 26, "F");
+    doc.rect(0, 34, pageW, 26, "F");
     doc.setTextColor(255, 255, 255);
     doc.setFont("helvetica", "bold");
     doc.setFontSize(15);
-    doc.text("DAFTAR HADIR KEGIATAN", pageW / 2, 40, { align: "center" });
+    doc.text("DAFTAR HADIR KEGIATAN", pageW / 2, 44, { align: "center" });
     doc.setFontSize(10);
     doc.setFont("helvetica", "normal");
-    doc.text(m.judul || "-", pageW / 2, 47, { align: "center" });
+    doc.text(m.judul || "-", pageW / 2, 51, { align: "center" });
 
     // Info
     doc.setTextColor(28, 39, 51);
     doc.setFontSize(10);
-    let y = 60;
+    let y = 64;
     const info = [
       ["Hari / Tanggal", fmtLongDate(m.tanggal)],
       ["Waktu", waktuLabel(m)],
