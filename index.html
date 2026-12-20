@@ -25,6 +25,7 @@
         <label for="meetingSelect">Kegiatan aktif</label>
         <select id="meetingSelect" aria-label="Pilih kegiatan"></select>
         <button type="button" id="btnNewMeeting" class="btn btn-primary btn-sm">+ Rapat Baru</button>
+        <button type="button" id="btnArsip" class="btn btn-light btn-sm">🗂 Arsip Rapat</button>
         <button type="button" id="btnSettings" class="btn btn-light btn-sm" title="Pengaturan Google Sheet">⚙ Pengaturan</button>
       </div>
     </div>
@@ -81,6 +82,7 @@
           <div id="pvPlaceholder" class="sig-placeholder">Gambar tanda tangan di sini</div>
         </div>
 
+        <p class="pv-consent" id="pvConsent">Dengan menekan Kirim, Anda setuju data dan tanda tangan ini disimpan penyelenggara hanya untuk keperluan daftar hadir kegiatan Poltekkes Kemenkes Makassar, sesuai UU Nomor 27 Tahun 2022 tentang Pelindungan Data Pribadi.</p>
         <div class="form-actions">
           <button type="button" class="btn btn-danger" id="pvClear">⟲ Bersihkan</button>
           <button type="submit" class="btn btn-primary" id="pvSubmit">✔ Kirim Tanda Tangan</button>
@@ -403,6 +405,26 @@
         </div>
       </form>
       <div id="pjList" class="pj-list"></div>
+    </div>
+  </div>
+
+  <!-- ============ Modal Arsip Rapat ============ -->
+  <div id="arsipModal" class="modal-overlay hidden" aria-hidden="true">
+    <div class="modal modal-wide">
+      <div class="modal-head">
+        <div>
+          <h3>Arsip Rapat</h3>
+          <p class="modal-sub">Semua kegiatan, terbaru di atas. Pilihan "Kegiatan aktif" di atas hanya memuat 5 rapat terakhir.</p>
+        </div>
+        <button type="button" id="arClose" class="btn btn-ghost btn-icon" aria-label="Tutup">&times;</button>
+      </div>
+      <div class="arsip-filter">
+        <input type="search" id="arCari" placeholder="Cari nama kegiatan, tempat, atau pimpinan rapat" aria-label="Cari kegiatan">
+        <select id="arBulan" aria-label="Bulan"></select>
+        <select id="arTahun" aria-label="Tahun"></select>
+      </div>
+      <p class="arsip-info" id="arInfo"></p>
+      <div id="arList" class="arsip-list"></div>
     </div>
   </div>
 

@@ -86,6 +86,17 @@ Waktu yang dibutuhkan sekitar 10 menit. Kerjakan di komputer atau laptop, bukan 
    Di jendela link, kirim **link tanda tangan pengesahan** kepada Pimpinan Rapat dan Notulis,
    atau ketuk kotak tanda tangan di bagian **Tanda Tangan Pengesahan** untuk menandatangani di perangkat penyelenggara.
 7. Ekspor **PDF Daftar Hadir** untuk arsip resmi.
+8. Rapat lama dibuka lewat **🗂 Arsip Rapat** (bisa dicari dan disaring per bulan dan tahun).
+
+Peserta yang pernah hadir cukup mengetik NIP/NIDN/NIM lalu menekan **Cari**. Datanya diambil dari
+lembar **Basis Peserta**, yang diperbarui otomatis setiap kali peserta mengisi daftar hadir dengan nomor induk.
+Daftar pilihan Instansi dan Bagian ada di lembar **Instansi dan Bagian**.
+
+## Memulihkan kegiatan yang terhapus
+
+Kegiatan yang dihapus dari aplikasi tidak dibuang. Di Google Sheet, buka lembar **Kegiatan**, cari
+baris kegiatannya, lalu ubah kolom **Status Pengisian** dari `Dihapus` menjadi `Dibuka` (atau `Ditutup`).
+Setelah itu tekan **⟳ Perbarui** atau muat ulang aplikasi. Tanda tangan di Drive tidak pernah ikut dihapus.
 
 ## Memperbarui skrip (bila aplikasi mendapat fitur baru)
 

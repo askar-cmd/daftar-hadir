@@ -162,16 +162,120 @@
   }
 
   /* ---------- Render ---------- */
+  const MAKS_TERAKHIR = 5;
+  /** Kegiatan diurutkan dari yang terbaru (tanggal, lalu waktu dibuat). */
+  function urutTerbaru(list) {
+    return list.slice().sort((a, b) =>
+      String(b.tanggal || "").localeCompare(String(a.tanggal || "")) ||
+      String(b.waktuMulai || "").localeCompare(String(a.waktuMulai || "")) ||
+      (b.createdAt || 0) - (a.createdAt || 0));
+  }
   function renderMeetingSelect() {
     const sel = $("#meetingSelect");
     sel.innerHTML = "";
-    meetings.forEach((m) => {
+    const urut = urutTerbaru(meetings);
+    const tampil = urut.slice(0, MAKS_TERAKHIR);
+    const aktif = meetings.find((x) => x.id === activeId);
+    if (aktif && tampil.indexOf(aktif) < 0) tampil.push(aktif);
+    tampil.forEach((m) => {
       const opt = document.createElement("option");
       opt.value = m.id;
-      opt.textContent = m.judul || "(Tanpa judul)";
+      opt.textContent = (m.judul || "(Tanpa judul)") + (m.tanggal ? " (" + fmtShortDate(m.tanggal) + ")" : "");
       sel.appendChild(opt);
     });
+    const sisa = meetings.length - tampil.length;
+    const ar = document.createElement("option");
+    ar.value = "__arsip__";
+    ar.textContent = "🗂 Arsip Rapat" + (sisa > 0 ? " (" + sisa + " lainnya)" : "") + "…";
+    sel.appendChild(ar);
     sel.value = activeId;
+  }
+  function fmtShortDate(iso) {
+    const d = new Date(iso + "T00:00:00");
+    if (isNaN(d)) return iso;
+    return d.toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric" });
+  }
+
+  /* ---------- Arsip Rapat ---------- */
+  const NAMA_BULAN = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"];
+  function openArsip() {
+    const tahun = [...new Set(meetings.map((m) => String(m.tanggal || "").slice(0, 4)).filter((t) => /^\d{4}$/.test(t)))].sort().reverse();
+    const selT = $("#arTahun");
+    const tLama = selT.value;
+    selT.innerHTML = '<option value="">Semua tahun</option>' + tahun.map((t) => '<option value="' + t + '">' + t + "</option>").join("");
+    if (tahun.indexOf(tLama) >= 0) selT.value = tLama;
+    const selB = $("#arBulan");
+    if (!selB.options.length) {
+      selB.innerHTML = '<option value="">Semua bulan</option>' + NAMA_BULAN.map((b, i) => '<option value="' + String(i + 1).padStart(2, "0") + '">' + b + "</option>").join("");
+    }
+    renderArsip();
+    $("#arsipModal").classList.remove("hidden");
+    $("#arsipModal").setAttribute("aria-hidden", "false");
+    setTimeout(() => $("#arCari").focus(), 30);
+  }
+  function closeArsip() {
+    $("#arsipModal").classList.add("hidden");
+    $("#arsipModal").setAttribute("aria-hidden", "true");
+  }
+  function renderArsip() {
+    const q = normNama($("#arCari").value);
+    const bulan = $("#arBulan").value;
+    const tahun = $("#arTahun").value;
+    const list = urutTerbaru(meetings).filter((m) => {
+      const tgl = String(m.tanggal || "");
+      if (tahun && tgl.slice(0, 4) !== tahun) return false;
+      if (bulan && tgl.slice(5, 7) !== bulan) return false;
+      if (q && normNama([m.judul, m.tempat, m.pimpinan, m.notulis, m.agenda].join(" ")).indexOf(q) < 0) return false;
+      return true;
+    });
+    $("#arInfo").textContent = list.length + " dari " + meetings.length + " kegiatan";
+    const host = $("#arList");
+    host.innerHTML = "";
+    if (!list.length) {
+      const e = document.createElement("p"); e.className = "pj-empty"; e.textContent = "Tidak ada kegiatan yang cocok.";
+      host.appendChild(e);
+      return;
+    }
+    list.forEach((m) => {
+      const row = document.createElement("div");
+      row.className = "ar-row" + (m.id === activeId ? " aktif" : "");
+      const t = document.createElement("div");
+      const j = document.createElement("div"); j.className = "ar-judul"; j.textContent = m.judul || "(Tanpa judul)";
+      const meta = document.createElement("div"); meta.className = "ar-meta";
+      const bagian = [];
+      if (m.tanggal) bagian.push(fmtLongDate(m.tanggal));
+      if (m.waktuMulai) bagian.push(waktuLabel(m));
+      if (m.tempat) bagian.push(m.tempat);
+      bagian.push((m.peserta || []).length + " peserta");
+      if (m.id === activeId) bagian.push("sedang dibuka");
+      meta.textContent = bagian.join(" · ");
+      t.appendChild(j); t.appendChild(meta);
+      const a = document.createElement("div"); a.className = "ar-actions";
+      const mk = (label, cls, fn) => { const b = document.createElement("button"); b.type = "button"; b.className = "btn btn-sm " + cls; b.textContent = label; b.addEventListener("click", fn); a.appendChild(b); };
+      mk("Buka", "btn-primary", () => { bukaKegiatan(m.id); closeArsip(); });
+      mk("PDF", "btn-ghost", () => { bukaKegiatan(m.id); cetakSetelahSegar(); });
+      mk("Hapus", "btn-danger", () => { deleteMeeting(m); renderArsip(); });
+      row.appendChild(t); row.appendChild(a);
+      host.appendChild(row);
+    });
+  }
+  function bukaKegiatan(id) {
+    if (activeId === id) return;
+    activeId = id;
+    lastSyncAt = null;
+    saveState();
+    renderAll();
+    startPolling();
+  }
+  /** Ambil daftar hadir terbaru dari Sheet dulu (bila tersambung), lalu cetak PDF. */
+  function cetakSetelahSegar() {
+    const m = currentMeeting();
+    if (window.Online.hasAdmin() && m && m.serverSaved) {
+      showToast("Mengambil daftar hadir terbaru…");
+      refreshFromServer(true).then(exportPDF, exportPDF);
+    } else {
+      exportPDF();
+    }
   }
 
   function syncFormFromMeeting() {
@@ -742,8 +846,8 @@
   }
 
   /** Hapus kegiatan: di Sheet hanya ditandai "Dihapus", tanda tangan di Drive tetap ada. */
-  function deleteMeeting() {
-    const m = currentMeeting();
+  function deleteMeeting(target) {
+    const m = target || currentMeeting();
     if (!m) return;
     const nama = m.judul || "Kegiatan";
     const diServer = window.Online.available && (m.serverSaved || (m.peserta || []).some((p) => p.synced));
@@ -761,6 +865,7 @@
     if (!diServer) { buangKegiatanLokal(m.id); showToast("Kegiatan dihapus.", "ok"); return; }
     window.Online.deleteMeeting(m.id).then(() => {
       buangKegiatanLokal(m.id);
+      if (!$("#arsipModal").classList.contains("hidden")) renderArsip();
       showToast("Kegiatan \"" + nama + "\" dihapus.", "ok");
     }).catch((e) => {
       startPolling();
@@ -1092,8 +1197,9 @@
     try { doc.addImage(data, "PNG", xx, y + (maxH - h) / 2, w, h, undefined, "FAST"); } catch (e) { /* abaikan gambar rusak */ }
   }
 
-  function buildPDF(m, assets, sizes, sizesResmi) {
+  function buildPDF(m, assets, sizes, sizesResmi, opsi) {
     sizesResmi = sizesResmi || [];
+    opsi = opsi || {};
     const { jsPDF } = window.jspdf;
     const doc = new jsPDF({ orientation: "p", unit: "mm", format: "a4", compress: true });
     if (typeof doc.autoTable !== "function") throw new Error("Pustaka tabel PDF belum termuat.");
@@ -1183,15 +1289,15 @@
     y += 5;
 
     // ---- Tabel peserta ----
-    const colW = { no: 9, nama: 50, nip: 39, jab: 44, ttd: contentW - 9 - 50 - 39 - 44 };
-    doc.autoTable({
-      startY: y,
+    const colW = { no: 8, nama: 45, nip: 34, jab: 58, ttd: contentW - 8 - 45 - 34 - 58 };
+    const tabel = (dari, sampai, startY, showHead) => doc.autoTable({
+      startY: startY,
       margin: { left: margin, right: margin, top: 15, bottom: 18 },
       head: [["No", "Nama", "NIP/NIDN/NIM", "Jabatan/Bagian/Instansi", "Tanda Tangan"]],
       rowPageBreak: "avoid",
-      showHead: "everyPage",
-      body: m.peserta.map((p, i) => [
-        String(i + 1),
+      showHead: showHead,
+      body: m.peserta.slice(dari, sampai).map((p, i) => [
+        String(dari + i + 1),
         p.nama || "-",
         p.nip || "-",
         [p.jabatan, p.bagian, p.instansi].filter(Boolean).join("\n") || "-",
@@ -1204,15 +1310,20 @@
       columnStyles: {
         0: { cellWidth: colW.no, halign: "center" },
         1: { cellWidth: colW.nama },
-        2: { cellWidth: colW.nip },
+        2: { cellWidth: colW.nip, fontSize: 8.5 },
         3: { cellWidth: colW.jab },
         4: { cellWidth: colW.ttd }
       },
+      didParseCell: (d) => {
+        // warna selang-seling mengikuti nomor peserta, juga pada tabel lanjutan
+        if (d.section === "body") d.cell.styles.fillColor = (dari + d.row.index) % 2 ? PDF_ROW_SOFT : [255, 255, 255];
+      },
       didDrawCell: (d) => {
         if (d.section !== "body" || d.column.index !== 4) return;
-        const p = m.peserta[d.row.index];
+        const idx = dari + d.row.index;
+        const p = m.peserta[idx];
         if (!p || !p.ttd) return;
-        const size = sizes[d.row.index] || { w: 600, h: 250 };
+        const size = sizes[idx] || { w: 600, h: 250 };
         const maxW = d.cell.width - 4, maxH = d.cell.height - 3;
         let w = maxW, h = maxW * size.h / size.w;
         if (h > maxH) { h = maxH; w = maxH * size.w / size.h; }
@@ -1221,11 +1332,26 @@
         try { doc.addImage(p.ttd, "PNG", x, yy, w, h, undefined, "FAST"); } catch (e) { /* abaikan gambar rusak */ }
       }
     });
-    y = doc.lastAutoTable.finalY + 10;
+    const n = m.peserta.length;
+    if (opsi.pindahAkhir && n > 1) {
+      // baris terakhir dibawa ke halaman baru bersama blok tanda tangan
+      tabel(0, n - 1, y, "everyPage");
+      doc.addPage();
+      tabel(n - 1, n, 15, "firstPage");
+    } else {
+      tabel(0, n, y, "everyPage");
+    }
+    y = doc.lastAutoTable.finalY + 9;
 
     // ---- Blok pengesahan: Pimpinan Rapat (kiri), Notulis (kanan) ----
-    const blockH = 50;
-    if (y + blockH > pageH - 18) { doc.addPage(); y = 25; }
+    doc.setFont(FONT, "bold"); doc.setFontSize(10);
+    const barisNama = Math.max(1, ...[m.pimpinan, m.notulis].map((t) => doc.splitTextToSize(t || "x", 80).length));
+    const blockH = 39 + (barisNama - 1) * 4.6;
+    if (y + blockH > pageH - 14) {
+      // blok tanda tangan tidak boleh sendirian di halaman terakhir
+      if (!opsi.pindahAkhir && m.peserta.length > 1) return buildPDF(m, assets, sizes, sizesResmi, { pindahAkhir: true });
+      doc.addPage(); y = 25;
+    }
     const colWBlok = 80;
     const leftX = margin + 2, rightX = pageW - margin - colWBlok;
     const tglTtd = fmtLongDate(m.tanggal || toISO(new Date())).replace(/^[^,]+,\s*/, "");
@@ -1795,7 +1921,13 @@
   function bind() {
     $("#meetingForm").addEventListener("submit", (ev) => { ev.preventDefault(); saveMeeting(); });
     $("#btnResetMeeting").addEventListener("click", saveMeeting);
-    $("#btnDeleteMeeting").addEventListener("click", deleteMeeting);
+    $("#btnDeleteMeeting").addEventListener("click", () => deleteMeeting());
+    $("#btnArsip").addEventListener("click", openArsip);
+    $("#arClose").addEventListener("click", closeArsip);
+    $("#arsipModal").addEventListener("click", (ev) => { if (ev.target.id === "arsipModal") closeArsip(); });
+    $("#arCari").addEventListener("input", renderArsip);
+    $("#arBulan").addEventListener("change", renderArsip);
+    $("#arTahun").addEventListener("change", renderArsip);
     $("#btnNewMeeting").addEventListener("click", newMeeting);
     $("#btnSettings").addEventListener("click", () => openSettings());
     $("#btnRefresh").addEventListener("click", () => {
@@ -1803,6 +1935,7 @@
       refreshFromServer(false);
     });
     $("#meetingSelect").addEventListener("change", (ev) => {
+      if (ev.target.value === "__arsip__") { ev.target.value = activeId; openArsip(); return; }
       activeId = ev.target.value;
       lastSyncAt = null;
       saveState();
