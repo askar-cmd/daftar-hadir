@@ -48,12 +48,18 @@
         </div>
         <div class="grid" id="pvFields">
           <div class="field span2">
-            <label for="pvNip">NIP / NIDN / NIM</label>
+            <label for="pvNip">Nomor Induk</label>
             <div class="cari-row">
-              <input type="text" id="pvNip" inputmode="numeric" placeholder="Ketik NIP, NIDN, atau NIM">
+              <select id="pvJenisNo" class="jenis-no" aria-label="Jenis nomor induk">
+                <option value="NIP">NIP</option>
+                <option value="NIDN">NIDN</option>
+                <option value="NIM">NIM</option>
+                <option value="NIK">NIK (tamu)</option>
+              </select>
+              <input type="text" id="pvNip" inputmode="numeric" placeholder="Ketik NIP Anda">
               <button type="button" class="btn btn-primary" id="pvCari">🔍 Cari</button>
             </div>
-            <small class="cari-hint" id="pvCariHint">Ketuk Cari untuk memakai data dari kehadiran sebelumnya. Kosongkan bila tidak punya.</small>
+            <small class="cari-hint" id="pvCariHint">Ketuk Cari untuk memakai data dari kehadiran sebelumnya. Tamu tanpa NIP memakai NIK; NIK disimpan tersandi dan tidak dicetak.</small>
           </div>
           <div class="field span2">
             <label for="pvNama">Nama Lengkap dengan Gelar *</label>
@@ -211,8 +217,14 @@
       <form id="pesertaForm" class="peserta-form" autocomplete="off">
         <div class="grid">
           <div class="field">
-            <label for="pNip">NIP / NIDN / NIM</label>
+            <label for="pNip">Nomor Induk</label>
             <div class="cari-row">
+              <select id="pJenisNo" class="jenis-no" aria-label="Jenis nomor induk">
+                <option value="NIP">NIP</option>
+                <option value="NIDN">NIDN</option>
+                <option value="NIM">NIM</option>
+                <option value="NIK">NIK (tamu)</option>
+              </select>
               <input type="text" id="pNip" inputmode="numeric" placeholder="Ketik lalu Cari">
               <button type="button" class="btn btn-ghost" id="pCari">🔍 Cari</button>
             </div>
@@ -254,7 +266,7 @@
             <tr>
               <th class="c-no">No</th>
               <th>Nama</th>
-              <th>NIP</th>
+              <th>Nomor Induk</th>
               <th>Jabatan / Bagian / Instansi</th>
               <th class="c-ttd">Tanda Tangan</th>
               <th class="c-aksi">Aksi</th>

@@ -92,7 +92,7 @@
     savePejabat(item) { return this.call("savePejabat", { item: item }, { admin: true }); },
     deletePejabat(id) { return this.call("deletePejabat", { id: id }, { admin: true }); },
     /** Cari data peserta dari kehadiran sebelumnya (kunci NIP/NIDN/NIM). */
-    cari(id, nip, asAdmin) { return this.call("cari", { id: id, nip: nip }, { admin: !!asAdmin }); },
+    cari(id, nip, asAdmin, jenis) { return this.call("cari", { id: id, nip: nip, jenis: jenis || "NIP" }, { admin: !!asAdmin }); },
     listReferensi() { return this.call("listReferensi", {}); },
     saveReferensi(item) { return this.call("saveReferensi", { item: item }, { admin: true }); },
     deleteReferensi(id) { return this.call("deleteReferensi", { id: id }, { admin: true }); },

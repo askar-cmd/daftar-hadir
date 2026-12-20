@@ -614,6 +614,19 @@
 
   /* ---------- Pencarian data peserta (NIP/NIDN/NIM) ---------- */
   function normNip(s) { return String(s || "").toUpperCase().replace(/[^0-9A-Z]/g, ""); }
+  const JENIS_NO = ["NIP", "NIDN", "NIM", "NIK"];
+  const CONTOH_NO = { NIP: "Ketik NIP Anda", NIDN: "Ketik NIDN Anda", NIM: "Ketik NIM Anda", NIK: "16 angka NIK di KTP" };
+  function jenisNo(v) { return JENIS_NO.indexOf(v) >= 0 ? v : "NIP"; }
+  /** Nomor induk yang boleh ditampilkan: NIK tamu tidak pernah ditampilkan. */
+  function nomorTampil(p) {
+    if (p.jenisNomor === "NIK") return "NIK (disembunyikan)";
+    return p.nip ? (p.jenisNomor && p.jenisNomor !== "NIP" ? p.jenisNomor + " " : "") + p.nip : "-";
+  }
+  function nomorSah(jenis, nomor) {
+    const k = normNip(nomor);
+    return jenis === "NIK" ? /^\d{16}$/.test(k) : k.length >= 5;
+  }
+  function pesanNomor(jenis) { return jenis === "NIK" ? "NIK harus 16 angka." : "Tulis " + jenis + " dulu (minimal 5 karakter)."; }
   function isiDariData(prefix, d) {
     $("#" + prefix + "Nama").value = d.nama || "";
     $("#" + prefix + "Jabatan").value = d.jabatan || "";
@@ -628,18 +641,19 @@
   /** Penyelenggara: cari dulu di kegiatan yang tersimpan di perangkat ini, lalu di Google Sheet. */
   function cariPesertaAdmin() {
     const nip = $("#pNip").value.trim();
+    const jenis = jenisNo($("#pJenisNo").value);
     const el = $("#pCariHint");
     const kunci = normNip(nip);
-    if (kunci.length < 5) { hint(el, "Tulis NIP/NIDN/NIM dulu (minimal 5 karakter).", "err"); $("#pNip").focus(); return; }
+    if (!nomorSah(jenis, nip)) { hint(el, pesanNomor(jenis), "err"); $("#pNip").focus(); return; }
     let lokal = null;
     meetings.forEach((m) => (m.peserta || []).forEach((p) => {
-      if (normNip(p.nip) === kunci && (!lokal || (p.ttdTs || 0) >= (lokal.ttdTs || 0))) lokal = p;
+      if (jenisNo(p.jenisNomor) === jenis && normNip(p.nip) === kunci && (!lokal || (p.ttdTs || 0) >= (lokal.ttdTs || 0))) lokal = p;
     }));
     if (lokal) { isiDariData("p", lokal); hint(el, "Data ditemukan. Periksa dan ubah bila ada yang berubah.", "ok"); return; }
     const m = currentMeeting();
     if (!window.Online.hasAdmin() || !m || !m.serverSaved) { hint(el, "Belum ada data untuk nomor ini. Silakan isi lengkap.", ""); $("#pNama").focus(); return; }
     hint(el, "Mencari…", "");
-    window.Online.cari(m.id, nip, true).then((res) => {
+    window.Online.cari(m.id, nip, true, jenis).then((res) => {
       if (res.ditemukan) { isiDariData("p", res.data); hint(el, "Data ditemukan. Periksa dan ubah bila ada yang berubah.", "ok"); }
       else { hint(el, "Belum ada data untuk nomor ini. Silakan isi lengkap.", ""); $("#pNama").focus(); }
     }).catch((e) => hint(el, "Pencarian gagal: " + e.message, "err"));
@@ -741,7 +755,7 @@
       }
 
       const tdNip = document.createElement("td");
-      tdNip.textContent = p.nip || "-";
+      tdNip.textContent = nomorTampil(p);
 
       const tdJab = document.createElement("td");
       tdJab.textContent = [p.jabatan, p.bagian, p.instansi].filter(Boolean).join(" · ") || "-";
@@ -903,8 +917,10 @@
     }
     const m = currentMeeting();
     const nip = $("#pNip").value.trim();
-    if (nip && m.peserta.some((p) => normNip(p.nip) === normNip(nip))) {
-      showToast("NIP/NIDN/NIM " + nip + " sudah ada di daftar hadir kegiatan ini.", "err");
+    const jenis = jenisNo($("#pJenisNo").value);
+    if (nip && !nomorSah(jenis, nip)) { showToast(pesanNomor(jenis), "err"); $("#pNip").focus(); return; }
+    if (nip && m.peserta.some((p) => jenisNo(p.jenisNomor) === jenis && normNip(p.nip) === normNip(nip))) {
+      showToast((jenis === "NIK" ? "NIK ini" : jenis + " " + nip) + " sudah ada di daftar hadir kegiatan ini.", "err");
       return;
     }
     const instansi = getPilih($("#pInstansiSel"));
@@ -913,6 +929,7 @@
       id: uid(),
       nama: nama,
       nip: nip,
+      jenisNomor: nip ? jenis : "",
       jabatan: $("#pJabatan").value.trim(),
       instansi: instansi,
       bagian: bagian,
@@ -1033,7 +1050,7 @@
       return;
     }
     const kirim = () => window.Online.submit(m.id,
-      { nama: p.nama, nip: p.nip, jabatan: p.jabatan, instansi: p.instansi, bagian: p.bagian },
+      { nama: p.nama, nip: p.nip, jenisNomor: p.jenisNomor || (p.nip ? "NIP" : ""), jabatan: p.jabatan, instansi: p.instansi, bagian: p.bagian },
       p.ttd, { pid: p.id, asAdmin: true });
     (m.serverSaved ? Promise.resolve() : pushMeeting(m)).then(kirim).then((res) => {
       p.synced = true;
@@ -1055,19 +1072,23 @@
   }
 
   /* ---------- Ekspor JSON ---------- */
+  /** Salinan kegiatan tanpa NIK tamu (NIK tidak ikut diekspor). */
+  function tanpaNik(m) {
+    return Object.assign({}, m, { peserta: (m.peserta || []).map((p) => (p.jenisNomor === "NIK" ? Object.assign({}, p, { nip: "" }) : p)) });
+  }
   function exportJSON() {
     const m = currentMeeting();
-    download(baseName() + ".json", JSON.stringify(m, null, 2), "application/json");
+    download(baseName() + ".json", JSON.stringify(tanpaNik(m), null, 2), "application/json");
     showToast("JSON diekspor.", "ok");
   }
 
   /* ---------- Ekspor CSV ---------- */
   function exportCSV() {
     const m = currentMeeting();
-    const rows = [["No", "Nama", "NIP/NIDN/NIM", "Jabatan", "Bagian", "Instansi", "Status TTD", "Waktu TTD"]];
+    const rows = [["No", "Nama", "Nomor Induk", "Jabatan", "Bagian", "Instansi", "Status TTD", "Waktu TTD"]];
     m.peserta.forEach((p, i) => {
       rows.push([
-        i + 1, p.nama, p.nip || "-", p.jabatan || "-", p.bagian || "-", p.instansi || "-",
+        i + 1, p.nama, nomorTampil(p), p.jabatan || "-", p.bagian || "-", p.instansi || "-",
         p.ttd ? "Ada" : "Belum",
         p.ttdTs ? new Date(p.ttdTs).toLocaleString("id-ID") : "-"
       ]);
@@ -1102,9 +1123,9 @@
       aoa.push(["Passcode", m.passcode || "-"]);
     }
     aoa.push([]);
-    aoa.push(["No", "Nama", "NIP/NIDN/NIM", "Jabatan", "Bagian", "Instansi", "Tanda Tangan"]);
+    aoa.push(["No", "Nama", "Nomor Induk", "Jabatan", "Bagian", "Instansi", "Tanda Tangan"]);
     m.peserta.forEach((p, i) => {
-      aoa.push([i + 1, p.nama, p.nip || "-", p.jabatan || "-", p.bagian || "-", p.instansi || "-", p.ttd ? "Ada (lihat PNG/ZIP)" : "Belum"]);
+      aoa.push([i + 1, p.nama, nomorTampil(p), p.jabatan || "-", p.bagian || "-", p.instansi || "-", p.ttd ? "Ada (lihat PNG/ZIP)" : "Belum"]);
     });
     aoa.push([]);
     const hadir = m.peserta.filter((p) => p.ttd).length;
@@ -1289,18 +1310,18 @@
     y += 5;
 
     // ---- Tabel peserta ----
-    const colW = { no: 8, nama: 45, nip: 34, jab: 58, ttd: contentW - 8 - 45 - 34 - 58 };
+    const colW = { no: 9, nama: 50, jab: 37, inst: 50, ttd: contentW - 9 - 50 - 37 - 50 };
     const tabel = (dari, sampai, startY, showHead) => doc.autoTable({
       startY: startY,
       margin: { left: margin, right: margin, top: 15, bottom: 18 },
-      head: [["No", "Nama", "NIP/NIDN/NIM", "Jabatan/Bagian/Instansi", "Tanda Tangan"]],
+      head: [["No", "Nama", "Jabatan", "Instansi/Bagian", "Tanda Tangan"]],
       rowPageBreak: "avoid",
       showHead: showHead,
       body: m.peserta.slice(dari, sampai).map((p, i) => [
         String(dari + i + 1),
         p.nama || "-",
-        p.nip || "-",
-        [p.jabatan, p.bagian, p.instansi].filter(Boolean).join("\n") || "-",
+        p.jabatan || "-",
+        [p.instansi, p.bagian].filter(Boolean).join("\n") || "-",
         ""
       ]),
       theme: "grid",
@@ -1310,8 +1331,8 @@
       columnStyles: {
         0: { cellWidth: colW.no, halign: "center" },
         1: { cellWidth: colW.nama },
-        2: { cellWidth: colW.nip, fontSize: 8.5 },
-        3: { cellWidth: colW.jab },
+        2: { cellWidth: colW.jab },
+        3: { cellWidth: colW.inst },
         4: { cellWidth: colW.ttd }
       },
       didParseCell: (d) => {
@@ -1410,7 +1431,7 @@
   /* ---------- Cadangan penuh (semua kegiatan) ---------- */
   function backupAll() {
     const stamp = toISO(new Date()).replace(/-/g, "");
-    const payload = { exportedAt: new Date().toISOString(), meetings: meetings };
+    const payload = { exportedAt: new Date().toISOString(), meetings: meetings.map(tanpaNik) };
     download("cadangan_daftar_hadir_" + stamp + ".json", JSON.stringify(payload, null, 2), "application/json");
     showToast("Cadangan penuh diunduh.", "ok");
   }
@@ -1446,6 +1467,7 @@
       p.jabatan = it.jabatan || "";
       p.instansi = it.instansi || "";
       p.bagian = it.bagian || "";
+      p.jenisNomor = it.jenisNomor || (it.nip ? "NIP" : "");
       p.sumber = it.sumber || "";
       p.synced = true;
       if (it.ttd) { p.ttd = it.ttd; p.ttdTs = it.ts || p.ttdTs; }
@@ -1845,12 +1867,13 @@
 
     const cariPeserta = () => {
       const nip = $("#pvNip").value.trim();
+      const jenis = jenisNo($("#pvJenisNo").value);
       const el = $("#pvCariHint");
-      if (normNip(nip).length < 5) { hint(el, "Tulis NIP/NIDN/NIM dulu (minimal 5 karakter).", "err"); $("#pvNip").focus(); return; }
+      if (!nomorSah(jenis, nip)) { hint(el, pesanNomor(jenis), "err"); $("#pvNip").focus(); return; }
       const btn = $("#pvCari");
       btn.disabled = true;
       hint(el, "Mencari…", "");
-      window.Online.cari(pvRouteId, nip).then((res) => {
+      window.Online.cari(pvRouteId, nip, false, jenis).then((res) => {
         if (res.ditemukan) {
           isiDariData("pv", res.data);
           hint(el, "Data Anda ditemukan. Periksa, ubah bila ada yang berubah, lalu tanda tangan.", "ok");
@@ -1866,6 +1889,7 @@
     $("#pvCari").addEventListener("click", cariPeserta);
     $("#pvNip").addEventListener("keydown", (ev) => { if (ev.key === "Enter") { ev.preventDefault(); cariPeserta(); } });
     ["#pvInstansiSel", "#pvBagianSel"].forEach((id) => $(id).addEventListener("change", onPilihChange));
+    $("#pvJenisNo").addEventListener("change", () => { $("#pvNip").placeholder = CONTOH_NO[jenisNo($("#pvJenisNo").value)]; });
 
     form.addEventListener("submit", (ev) => {
       ev.preventDefault();
@@ -1888,10 +1912,13 @@
       }
       const nama = $("#pvNama").value.trim();
       if (!nama) { showStatus("Nama wajib diisi.", "err"); $("#pvNama").focus(); return; }
+      const nomor = $("#pvNip").value.trim();
+      if (nomor && !nomorSah(jenisNo($("#pvJenisNo").value), nomor)) { showStatus(pesanNomor(jenisNo($("#pvJenisNo").value)), "err"); $("#pvNip").focus(); return; }
       if (!pvPad || pvPad.isEmpty) { showStatus("Silakan buat tanda tangan di kotak dulu.", "err"); return; }
       const peserta = {
         nama: nama,
         nip: $("#pvNip").value.trim(),
+        jenisNomor: $("#pvNip").value.trim() ? jenisNo($("#pvJenisNo").value) : "",
         jabatan: $("#pvJabatan").value.trim(),
         instansi: getPilih($("#pvInstansiSel")),
         bagian: getPilih($("#pvBagianSel"))
