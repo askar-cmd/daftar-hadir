@@ -132,11 +132,122 @@
   function savePejabatState() {
     try { localStorage.setItem(LS_PEJABAT, JSON.stringify(pejabat)); } catch (e) { /* abaikan */ }
   }
+  /* ---------- Gambar tanda tangan di IndexedDB ----------
+   * localStorage hanya muat sekitar 5 MB, padahal 2.000 tanda tangan bisa lebih dari 20 MB.
+   * Data kegiatan tetap di localStorage, gambar tanda tangan disimpan di IndexedDB.
+   */
+  const TTD_DB = "dh_ttd", TTD_STORE = "ttd", TANDA_IDB = "idb";
+  let ttdDbPromise = null;
+  const ttdTersimpan = new Map(); // kunci -> data URL yang sudah ada di IndexedDB
+  let peringatanPenuh = false;
+  function bukaTtdDb() {
+    if (ttdDbPromise) return ttdDbPromise;
+    ttdDbPromise = new Promise((resolve) => {
+      try {
+        if (!window.indexedDB) { resolve(null); return; }
+        const req = window.indexedDB.open(TTD_DB, 1);
+        req.onupgradeneeded = () => { if (!req.result.objectStoreNames.contains(TTD_STORE)) req.result.createObjectStore(TTD_STORE); };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => resolve(null);
+        req.onblocked = () => resolve(null);
+      } catch (e) { resolve(null); }
+    });
+    return ttdDbPromise;
+  }
+  /** Semua gambar tanda tangan saat ini: kunci "idKegiatan|idPeserta" atau "idKegiatan|peran:pimpinan". */
+  function daftarTtd() {
+    const hasil = new Map();
+    meetings.forEach((m) => {
+      (m.peserta || []).forEach((p) => { if (p.ttd && p.ttd !== TANDA_IDB) hasil.set(m.id + "|" + p.id, p.ttd); });
+      if (m.ttdPimpinan && m.ttdPimpinan !== TANDA_IDB) hasil.set(m.id + "|peran:pimpinan", m.ttdPimpinan);
+      if (m.ttdNotulis && m.ttdNotulis !== TANDA_IDB) hasil.set(m.id + "|peran:notulis", m.ttdNotulis);
+    });
+    return hasil;
+  }
+  function tanpaGambar(list) {
+    return list.map((m) => Object.assign({}, m, {
+      ttdPimpinan: m.ttdPimpinan ? TANDA_IDB : null,
+      ttdNotulis: m.ttdNotulis ? TANDA_IDB : null,
+      peserta: (m.peserta || []).map((p) => (p.ttd ? Object.assign({}, p, { ttd: TANDA_IDB }) : p))
+    }));
+  }
+  let ttdDbAktif = false; // true setelah gambar lama berhasil dimuat dari IndexedDB
+  let simpanTertunda = false;
+  function simpanTtdKeIdb() {
+    return bukaTtdDb().then((db) => {
+      if (!db) return false;
+      const kini = daftarTtd();
+      const tulis = [], buang = [];
+      kini.forEach((v, k) => { if (ttdTersimpan.get(k) !== v) tulis.push([k, v]); });
+      ttdTersimpan.forEach((v, k) => { if (!kini.has(k)) buang.push(k); });
+      if (!tulis.length && !buang.length) return true;
+      return new Promise((resolve) => {
+        const tx = db.transaction(TTD_STORE, "readwrite");
+        const st = tx.objectStore(TTD_STORE);
+        tulis.forEach(([k, v]) => st.put(v, k));
+        buang.forEach((k) => st.delete(k));
+        tx.oncomplete = () => { tulis.forEach(([k, v]) => ttdTersimpan.set(k, v)); buang.forEach((k) => ttdTersimpan.delete(k)); resolve(true); };
+        tx.onerror = tx.onabort = () => resolve(false);
+      });
+    });
+  }
+  /** Muat gambar tanda tangan dari IndexedDB ke data kegiatan (dipanggil sekali saat aplikasi dibuka). */
+  function muatTtdDariIdb() {
+    return bukaTtdDb().then((db) => {
+      if (!db) return;
+      return new Promise((resolve) => {
+        const semua = new Map();
+        const tx = db.transaction(TTD_STORE, "readonly");
+        const req = tx.objectStore(TTD_STORE).openCursor();
+        req.onsuccess = () => { const c = req.result; if (c) { semua.set(String(c.key), c.value); c.continue(); } };
+        tx.oncomplete = () => {
+          meetings.forEach((m) => {
+            (m.peserta || []).forEach((p) => {
+              const k = m.id + "|" + p.id;
+              if (p.ttd === TANDA_IDB) p.ttd = semua.get(k) || null;
+              if (p.ttd && semua.get(k) === p.ttd) ttdTersimpan.set(k, p.ttd);
+            });
+            ["Pimpinan", "Notulis"].forEach((K) => {
+              const k = m.id + "|peran:" + K.toLowerCase();
+              if (m["ttd" + K] === TANDA_IDB) m["ttd" + K] = semua.get(k) || null;
+              if (m["ttd" + K] && semua.get(k) === m["ttd" + K]) ttdTersimpan.set(k, m["ttd" + K]);
+            });
+          });
+          // gambar yang sudah tidak dipakai lagi (kegiatan dihapus) ikut dibuang
+          semua.forEach((v, k) => { if (!ttdTersimpan.has(k)) ttdTersimpan.set(k, v); });
+          resolve();
+        };
+        tx.onerror = tx.onabort = () => resolve();
+      });
+    }).then(() => {
+      // tanda yang tidak ditemukan gambarnya: kosongkan, nanti diambil ulang dari Google Sheet
+      meetings.forEach((m) => {
+        (m.peserta || []).forEach((p) => { if (p.ttd === TANDA_IDB) { p.ttd = null; p.ttdTs = null; } });
+        ["Pimpinan", "Notulis"].forEach((K) => { if (m["ttd" + K] === TANDA_IDB) { m["ttd" + K] = null; m["ttd" + K + "Ts"] = null; } });
+      });
+      ttdDbAktif = true;
+    });
+  }
   function saveState() {
-    try {
-      localStorage.setItem(LS_MEETINGS, JSON.stringify(meetings));
-      localStorage.setItem(LS_ACTIVE, activeId || "");
-    } catch (e) { /* penyimpanan penuh */ }
+    const tulisLokal = (isi) => {
+      try {
+        localStorage.setItem(LS_MEETINGS, isi);
+        localStorage.setItem(LS_ACTIVE, activeId || "");
+        return true;
+      } catch (e) { return false; }
+    };
+    if (!ttdDbAktif) {
+      // gambar lama belum selesai dimuat: tunda penyimpanan supaya tidak ada yang tertimpa
+      simpanTertunda = true;
+      return;
+    }
+    simpanTtdKeIdb().then((ok) => {
+      const isi = ok ? JSON.stringify(tanpaGambar(meetings)) : JSON.stringify(meetings);
+      if (!tulisLokal(isi) && !peringatanPenuh) {
+        peringatanPenuh = true;
+        showToast("Penyimpanan di perangkat ini penuh. Data yang sudah terkirim tetap aman di Google Sheet.", "err");
+      }
+    });
   }
   function ensureMeeting() {
     if (!meetings.length) {
@@ -1194,13 +1305,255 @@
     });
   }
 
+  /**
+   * Siapkan gambar tanda tangan peserta untuk dokumen: dikecilkan ke lebar 320 piksel
+   * dan dijadikan JPEG berlatar warna baris tabel. Hasilnya: berkas PDF/Word jauh lebih
+   * kecil dan cepat dibuat walau pesertanya ribuan. Bila gagal, gambar asli dipakai.
+   * Hasil: [{ w, h, data, fmt }] (fmt "JPEG" atau "PNG"), null untuk yang tanpa ttd.
+   */
+  const LEBAR_TTD_DOK = 320;
+  function siapkanTtdDokumen(m) {
+    const hasil = new Array(m.peserta.length).fill(null);
+    let i = 0;
+    const satu = (idx) => {
+      const p = m.peserta[idx];
+      if (!p || !p.ttd) return Promise.resolve();
+      const latar = idx % 2 ? "rgb(" + PDF_ROW_SOFT.join(",") + ")" : "#ffffff";
+      return kecilkanTtd(p.ttd, latar).then((g) => { hasil[idx] = g; });
+    };
+    // diproses 40 sekaligus supaya perangkat tidak kehabisan memori
+    const kerja = () => (i < m.peserta.length ? satu(i++).then(kerja) : Promise.resolve());
+    const pekerja = [];
+    for (let k = 0; k < Math.min(40, m.peserta.length); k++) pekerja.push(kerja());
+    return Promise.all(pekerja).then(() => hasil);
+  }
+  function kecilkanTtd(dataUrl, latar) {
+    return new Promise((resolve) => {
+      const img = new Image();
+      let selesai = false;
+      const akhiri = (v) => { if (!selesai) { selesai = true; resolve(v); } };
+      img.onload = () => {
+        const w0 = img.naturalWidth, h0 = img.naturalHeight;
+        if (!w0 || !h0) { akhiri(null); return; }
+        try {
+          const skala = Math.min(1, LEBAR_TTD_DOK / w0);
+          const c = document.createElement("canvas");
+          c.width = Math.max(1, Math.round(w0 * skala));
+          c.height = Math.max(1, Math.round(h0 * skala));
+          const ctx = c.getContext("2d");
+          ctx.fillStyle = latar;
+          ctx.fillRect(0, 0, c.width, c.height);
+          ctx.imageSmoothingEnabled = true;
+          ctx.imageSmoothingQuality = "high";
+          ctx.drawImage(img, 0, 0, c.width, c.height);
+          const jpg = c.toDataURL("image/jpeg", 0.88);
+          if (/^data:image\/jpeg;base64,/.test(jpg)) akhiri({ w: w0, h: h0, data: jpg, fmt: "JPEG" });
+          else akhiri({ w: w0, h: h0, data: dataUrl, fmt: "PNG" });
+        } catch (e) {
+          akhiri({ w: w0, h: h0, data: dataUrl, fmt: "PNG" });
+        }
+      };
+      img.onerror = () => akhiri(null);
+      setTimeout(() => akhiri(null), 8000);
+      img.src = dataUrl;
+    });
+  }
+
+  /* ---------- Ekspor Word (.docx) ---------- */
+  let docxLibPromise = null;
+  /** Pustaka docx (MIT) cukup besar, jadi baru dimuat saat pertama mengekspor Word. */
+  function loadDocxLib() {
+    if (window.docx) return Promise.resolve(window.docx);
+    if (docxLibPromise) return docxLibPromise;
+    docxLibPromise = new Promise((resolve, reject) => {
+      const sc = document.createElement("script");
+      sc.src = "lib/docx.min.js?v=9.5.1";
+      sc.onload = () => (window.docx ? resolve(window.docx) : reject(new Error("Pustaka Word tidak termuat.")));
+      sc.onerror = () => { docxLibPromise = null; reject(new Error("Pustaka Word tidak termuat. Periksa koneksi internet.")); };
+      document.head.appendChild(sc);
+    });
+    return docxLibPromise;
+  }
+  function dataUrlBytes(dataUrl) {
+    const bin = atob(String(dataUrl).split(",")[1] || "");
+    const arr = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+    return arr;
+  }
+  /** Ukuran gambar (piksel Word) yang muat di kotak maksW x maksH mm tanpa gepeng. */
+  function ukuranMuat(size, maksW, maksH) {
+    const sz = size || { w: 600, h: 250 };
+    let w = maksW, h = maksW * sz.h / sz.w;
+    if (h > maksH) { h = maksH; w = maksH * sz.w / sz.h; }
+    const px = (mm) => Math.round(mm / 25.4 * 96);
+    return { width: px(w), height: px(h) };
+  }
+
+  function exportWord() {
+    const m = currentMeeting();
+    showToast(m.peserta.length > 300 ? "Menyiapkan dokumen Word untuk " + m.peserta.length + " peserta, mohon tunggu…" : "Menyiapkan dokumen Word…");
+    const resmi = [m.ttdPimpinan, m.ttdNotulis].map((t) => (t ? imageSize(t) : Promise.resolve(null)));
+    tungguSegar().then(() => Promise.all([loadDocxLib(), loadPdfAssets(), siapkanTtdDokumen(m), Promise.all(resmi)])).then(([D, assets, sizes, sizesResmi]) => {
+      const doc = buildWord(D, m, assets, sizes, sizesResmi);
+      return D.Packer.toBlob(doc);
+    }).then((blob) => {
+      download(baseName() + ".docx", blob);
+      showToast("Word diekspor.", "ok");
+    }).catch((e) => {
+      console.error(e);
+      showToast("Gagal membuat Word: " + e.message, "err");
+    });
+  }
+
+  function buildWord(D, m, assets, sizes, sizesResmi) {
+    const FONT = "Arial";
+    const TEAL = "00605C", TEAL_SOFT = "D6EEEB", ROW_SOFT = "F6FBFA", GARIS = "A0BAB7", INK = "1C2733";
+    const mm = (v) => Math.round(v * 56.6929); // milimeter ke twip
+    const contentW = 180; // A4 210 mm dikurangi margin kiri-kanan 15 mm
+    const teks = (t, o) => new D.TextRun(Object.assign({ text: String(t == null ? "" : t), font: FONT, size: 20, color: INK }, o || {}));
+    const para = (anak, o) => new D.Paragraph(Object.assign({ children: Array.isArray(anak) ? anak : [anak], spacing: { before: 0, after: 0 } }, o || {}));
+    const tanpaGaris = { top: { style: D.BorderStyle.NONE, size: 0, color: "FFFFFF" }, bottom: { style: D.BorderStyle.NONE, size: 0, color: "FFFFFF" },
+      left: { style: D.BorderStyle.NONE, size: 0, color: "FFFFFF" }, right: { style: D.BorderStyle.NONE, size: 0, color: "FFFFFF" },
+      insideHorizontal: { style: D.BorderStyle.NONE, size: 0, color: "FFFFFF" }, insideVertical: { style: D.BorderStyle.NONE, size: 0, color: "FFFFFF" } };
+    const garis = { style: D.BorderStyle.SINGLE, size: 4, color: GARIS };
+    const isi = [];
+
+    // ---- Kop surat ----
+    if (assets.kop) {
+      isi.push(para(new D.ImageRun({ type: "png", data: dataUrlBytes(assets.kop),
+        transformation: ukuranMuat({ w: 1654, h: 389 }, contentW, 60) }), { alignment: D.AlignmentType.CENTER }));
+    }
+
+    // ---- Judul ----
+    isi.push(para(teks("DAFTAR HADIR", { bold: true, size: 28, color: TEAL }), { alignment: D.AlignmentType.CENTER, spacing: { before: 160, after: 60 } }));
+    isi.push(para(teks((m.judul || "Kegiatan").toUpperCase(), { bold: true, size: 24 }), { alignment: D.AlignmentType.CENTER, spacing: { after: 200 } }));
+
+    // ---- Identitas kegiatan ----
+    const daring = m.mode === "Daring" || m.mode === "Hybrid";
+    const info = [["Hari/Tanggal", fmtLongDate(m.tanggal)], ["Waktu", waktuLabel(m)], ["Mode Rapat", modeLabel(m.mode)]];
+    if (m.tempat) info.push(["Tempat", m.tempat]);
+    if (m.pimpinan) info.push(["Pimpinan Rapat", m.pimpinan]);
+    if (m.notulis) info.push(["Notulis", m.notulis]);
+    if (m.agenda) info.push(["Agenda", m.agenda]);
+    if (daring && m.linkZoom) info.push(["Link Rapat Daring", m.linkZoom]);
+    if (daring && m.idRapat) info.push(["ID Rapat", m.idRapat]);
+    if (daring && m.passcode) info.push(["Passcode", m.passcode]);
+    const nilai = (v) => {
+      if (/^https?:\/\/\S+$/i.test(v)) {
+        return [para(new D.ExternalHyperlink({ link: v, children: [teks(v, { color: "0563C1", underline: {} })] }))];
+      }
+      return String(v).split("\n").map((b) => para(teks(b)));
+    };
+    isi.push(new D.Table({
+      width: { size: mm(contentW), type: D.WidthType.DXA },
+      columnWidths: [mm(36), mm(4), mm(contentW - 40)],
+      layout: D.TableLayoutType.FIXED,
+      borders: tanpaGaris,
+      rows: info.map(([k, v]) => new D.TableRow({ children: [
+        new D.TableCell({ width: { size: mm(36), type: D.WidthType.DXA }, borders: tanpaGaris, children: [para(teks(k, { bold: true, color: TEAL }))] }),
+        new D.TableCell({ width: { size: mm(4), type: D.WidthType.DXA }, borders: tanpaGaris, children: [para(teks(":"))] }),
+        new D.TableCell({ width: { size: mm(contentW - 40), type: D.WidthType.DXA }, borders: tanpaGaris, children: nilai(v) })
+      ] }))
+    }));
+
+    const hadir = m.peserta.filter((p) => p.ttd).length;
+    isi.push(para(teks("Jumlah peserta hadir: " + hadir + " orang", { bold: true }), { spacing: { before: 160, after: 80 } }));
+
+    // ---- Tabel peserta ----
+    // kolom No dilebarkan bila nomor sampai 4 angka (1.000 peserta lebih)
+    const lebarNo = m.peserta.length >= 1000 ? 12 : 9;
+    const lebar = [lebarNo, 59 - lebarNo, 37, 50, contentW - 59 - 37 - 50];
+    const sel = (anak, i, o) => new D.TableCell(Object.assign({
+      width: { size: mm(lebar[i]), type: D.WidthType.DXA },
+      verticalAlign: D.VerticalAlign.CENTER,
+      margins: { top: mm(1), bottom: mm(1), left: mm(1.5), right: mm(1.2) },
+      borders: { top: garis, bottom: garis, left: garis, right: garis },
+      children: anak
+    }, o || {}));
+    const n = m.peserta.length;
+    const kepala = new D.TableRow({ tableHeader: true, cantSplit: true, height: { value: mm(8), rule: D.HeightRule.ATLEAST },
+      children: ["No", "Nama", "Jabatan", "Instansi/Bagian", "Tanda Tangan"].map((h, i) =>
+        sel([para(teks(h, { bold: true, size: 19, color: TEAL }), { alignment: D.AlignmentType.CENTER })], i, { shading: { fill: TEAL_SOFT, type: D.ShadingType.CLEAR, color: "auto" } })) });
+    const baris = m.peserta.map((p, idx) => {
+      // baris terakhir ditahan bersama blok tanda tangan di bawahnya
+      const tahan = idx === n - 1;
+      const pr = (t, o) => para(teks(t, { size: 19 }), Object.assign({ keepNext: tahan }, o || {}));
+      const g = sizes[idx];
+      const ttd = p.ttd
+        ? [para(new D.ImageRun({ type: g && g.fmt === "JPEG" ? "jpg" : "png", data: dataUrlBytes(g && g.data ? g.data : p.ttd), transformation: ukuranMuat(g, lebar[4] - 4, 13) }), { alignment: D.AlignmentType.CENTER, keepNext: tahan })]
+        : [pr("")];
+      const isiInst = [p.instansi, p.bagian].filter(Boolean);
+      const latar = idx % 2 ? { shading: { fill: ROW_SOFT, type: D.ShadingType.CLEAR, color: "auto" } } : {};
+      return new D.TableRow({ cantSplit: true, height: { value: mm(16), rule: D.HeightRule.ATLEAST }, children: [
+        sel([pr(String(idx + 1), { alignment: D.AlignmentType.CENTER })], 0, latar),
+        sel([pr(p.nama || "-")], 1, latar),
+        sel([pr(p.jabatan || "-")], 2, latar),
+        sel(isiInst.length ? isiInst.map((t) => pr(t)) : [pr("-")], 3, latar),
+        sel(ttd, 4, latar)
+      ] });
+    });
+    isi.push(new D.Table({
+      width: { size: mm(contentW), type: D.WidthType.DXA },
+      columnWidths: lebar.map(mm),
+      layout: D.TableLayoutType.FIXED,
+      rows: [kepala].concat(baris)
+    }));
+
+    // ---- Blok pengesahan: Pimpinan Rapat (kiri), Notulis (kanan) ----
+    isi.push(para(teks(""), { keepNext: true, spacing: { after: 120 } }));
+    const tglTtd = fmtLongDate(m.tanggal || toISO(new Date())).replace(/^[^,]+,\s*/, "");
+    const blok = (baris1, baris2, ttd, size, nama, nip) => {
+      const anak = [para(teks(baris1), { keepNext: true }), para(teks(baris2), { keepNext: true })];
+      anak.push(ttd
+        ? para(new D.ImageRun({ type: "png", data: dataUrlBytes(ttd), transformation: ukuranMuat(size, 50, 20) }), { keepNext: true, spacing: { before: 60, after: 60 } })
+        : para(teks(""), { keepNext: true, spacing: { before: 900 } }));
+      anak.push(para(teks(nama || "(.................................................)", { bold: true }), { keepNext: true }));
+      anak.push(para(teks(nip ? "NIP. " + nip : "NIP. ..............................................")));
+      return anak;
+    };
+    const kolom = (contentW - 6) / 2;
+    isi.push(new D.Table({
+      width: { size: mm(contentW), type: D.WidthType.DXA },
+      columnWidths: [mm(kolom), mm(6), mm(kolom)],
+      layout: D.TableLayoutType.FIXED,
+      borders: tanpaGaris,
+      rows: [new D.TableRow({ cantSplit: true, children: [
+        new D.TableCell({ width: { size: mm(kolom), type: D.WidthType.DXA }, borders: tanpaGaris,
+          children: blok("Mengetahui,", "Pimpinan Rapat,", m.ttdPimpinan, sizesResmi[0], m.pimpinan, m.pimpinanNip) }),
+        new D.TableCell({ width: { size: mm(6), type: D.WidthType.DXA }, borders: tanpaGaris, children: [para(teks(""))] }),
+        new D.TableCell({ width: { size: mm(kolom), type: D.WidthType.DXA }, borders: tanpaGaris,
+          children: blok("Makassar, " + tglTtd, "Notulis,", m.ttdNotulis, sizesResmi[1], m.notulis, m.notulisNip) })
+      ] })]
+    }));
+
+    const kaki = new D.Footer({ children: [para([
+      teks("Halaman ", { size: 16, color: "6E6E6E" }),
+      new D.TextRun({ children: [D.PageNumber.CURRENT], font: FONT, size: 16, color: "6E6E6E" }),
+      teks(" dari ", { size: 16, color: "6E6E6E" }),
+      new D.TextRun({ children: [D.PageNumber.TOTAL_PAGES], font: FONT, size: 16, color: "6E6E6E" })
+    ], { alignment: D.AlignmentType.CENTER, style: "KakiHalaman" })] });
+
+    return new D.Document({
+      creator: "Aplikasi Daftar Hadir",
+      title: "Daftar Hadir " + (m.judul || "Kegiatan"),
+      styles: {
+        default: { document: { run: { font: FONT, size: 20 } } },
+        paragraphStyles: [{ id: "KakiHalaman", name: "Kaki Halaman", basedOn: "Normal", run: { font: FONT, size: 16, color: "6E6E6E" } }]
+      },
+      sections: [{
+        properties: { page: { size: { width: mm(210), height: mm(297) }, margin: { top: mm(8), bottom: mm(18), left: mm(15), right: mm(15), footer: mm(8), header: mm(5) } } },
+        footers: { default: kaki },
+        children: isi
+      }]
+    });
+  }
+
   function exportPDF() {
     const m = currentMeeting();
     if (typeof window.jspdf === "undefined") { showToast("Library PDF belum termuat.", "err"); return; }
-    showToast("Menyiapkan PDF…");
-    const sigs = m.peserta.map((p) => (p.ttd ? imageSize(p.ttd) : Promise.resolve(null)));
+    showToast(m.peserta.length > 300 ? "Menyiapkan PDF untuk " + m.peserta.length + " peserta, mohon tunggu…" : "Menyiapkan PDF…");
     const resmi = [m.ttdPimpinan, m.ttdNotulis].map((t) => (t ? imageSize(t) : Promise.resolve(null)));
-    Promise.all([loadPdfAssets(), Promise.all(sigs), Promise.all(resmi)]).then(([assets, sizes, sizesResmi]) => {
+    tungguSegar().then(() => Promise.all([loadPdfAssets(), siapkanTtdDokumen(m), Promise.all(resmi)])).then(([assets, sizes, sizesResmi]) => {
       buildPDF(m, assets, sizes, sizesResmi).save(baseName() + ".pdf");
       showToast("PDF diekspor.", "ok");
     }).catch((e) => {
@@ -1310,7 +1663,9 @@
     y += 5;
 
     // ---- Tabel peserta ----
-    const colW = { no: 9, nama: 50, jab: 37, inst: 50, ttd: contentW - 9 - 50 - 37 - 50 };
+    // kolom No dilebarkan bila nomor sampai 4 angka (1.000 peserta lebih)
+    const lebarNo = m.peserta.length >= 1000 ? 12 : 9;
+    const colW = { no: lebarNo, nama: 59 - lebarNo, jab: 37, inst: 50, ttd: contentW - 59 - 37 - 50 };
     const tabel = (dari, sampai, startY, showHead) => doc.autoTable({
       startY: startY,
       margin: { left: margin, right: margin, top: 15, bottom: 18 },
@@ -1350,7 +1705,11 @@
         if (h > maxH) { h = maxH; w = maxH * size.w / size.h; }
         const x = d.cell.x + (d.cell.width - w) / 2;
         const yy = d.cell.y + (d.cell.height - h) / 2;
-        try { doc.addImage(p.ttd, "PNG", x, yy, w, h, undefined, "FAST"); } catch (e) { /* abaikan gambar rusak */ }
+        const g = sizes[idx];
+        try {
+          if (g && g.fmt === "JPEG") doc.addImage(g.data, "JPEG", x, yy, w, h);
+          else doc.addImage(p.ttd, "PNG", x, yy, w, h, undefined, "FAST");
+        } catch (e) { /* abaikan gambar rusak */ }
       }
     });
     const n = m.peserta.length;
@@ -1438,6 +1797,7 @@
 
   /* ---------- Sinkron dengan Google Sheet (penyelenggara) ---------- */
   let pollTimer = null;
+  let genPantau = 0;
   let lastSyncAt = null;
 
   function setSyncChip(state, text) {
@@ -1504,27 +1864,55 @@
     });
   }
 
+  let segarSedangJalan = null;
   function refreshFromServer(quiet) {
     const m = currentMeeting();
     if (!m || !window.Online.hasAdmin() || !m.serverSaved) { updateSyncChipIdle(); return Promise.resolve(); }
+    // jangan menumpuk permintaan bila putaran sebelumnya belum selesai
+    if (segarSedangJalan && segarSedangJalan.m === m) return segarSedangJalan.p;
     if (!quiet) setSyncChip("", "☁️ Memperbarui…");
-    const known = m.peserta.filter((p) => p.synced && p.ttd && p.ttdTs).map((p) => p.id + "@" + p.ttdTs);
-    if (m.ttdPimpinan && m.ttdPimpinanTs) known.push("pimpinan@" + m.ttdPimpinanTs);
-    if (m.ttdNotulis && m.ttdNotulisTs) known.push("notulis@" + m.ttdNotulisTs);
-    return window.Online.listPeserta(m.id, known).then((res) => {
+    let putaran = 0;
+    const ambil = () => {
+      const known = m.peserta.filter((p) => p.synced && p.ttd && p.ttdTs).map((p) => p.id + "@" + p.ttdTs);
+      if (m.ttdPimpinan && m.ttdPimpinanTs) known.push("pimpinan@" + m.ttdPimpinanTs);
+      if (m.ttdNotulis && m.ttdNotulisTs) known.push("notulis@" + m.ttdNotulisTs);
+      return window.Online.listPeserta(m.id, known).then((res) => {
+        if (currentMeeting() !== m) return;
+        mergeServerPeserta(m, res.peserta || []);
+        mergePengesahan(m, res.pengesahan);
+        saveState();
+        renderTable();
+        renderPengesahan();
+        putaran++;
+        // server mengirim gambar tanda tangan bertahap (150 per permintaan)
+        if (res.lagi && putaran < 40) {
+          setSyncChip("", "☁️ Mengambil tanda tangan… " + m.peserta.filter((p) => p.ttd).length + "/" + m.peserta.length);
+          return ambil();
+        }
+      });
+    };
+    const p = ambil().then(() => {
       if (currentMeeting() !== m) return;
-      mergeServerPeserta(m, res.peserta || []);
-      mergePengesahan(m, res.pengesahan);
-      saveState();
-      renderTable();
-      renderPengesahan();
       lastSyncAt = new Date();
       updateSyncChipIdle();
     }).catch((e) => {
       if (e.code === "BUKAN_ADMIN") setSyncChip("err", "🔑 Kunci Admin salah");
       else setSyncChip("err", "⚠️ Gagal memperbarui");
       if (!quiet) showToast("Gagal mengambil daftar hadir: " + e.message, "err");
-    });
+    }).finally(() => { if (segarSedangJalan && segarSedangJalan.p === p) segarSedangJalan = null; });
+    segarSedangJalan = { m: m, p: p };
+    return p;
+  }
+
+  /** Bila tanda tangan sedang diambil dari server, tunggu sampai selesai sebelum mengekspor. */
+  function tungguSegar() {
+    return segarSedangJalan ? segarSedangJalan.p.catch(() => null) : Promise.resolve();
+  }
+
+  /** Jeda pemantauan: 15 detik, 30 detik bila peserta di atas 300 supaya server tidak terbebani. */
+  function jedaPantau() {
+    const m = currentMeeting();
+    return m && m.peserta.length > 300 ? 30000 : 15000;
   }
 
   function startPolling() {
@@ -1532,10 +1920,19 @@
     updateSyncChipIdle();
     if (!window.Online.hasAdmin()) return;
     refreshFromServer(true);
-    pollTimer = setInterval(() => { if (!document.hidden) refreshFromServer(true); }, 15000);
+    const gen = ++genPantau;
+    const putar = () => {
+      pollTimer = setTimeout(() => {
+        const lanjut = () => { if (pollTimer && gen === genPantau) putar(); };
+        if (document.hidden) lanjut();
+        else refreshFromServer(true).then(lanjut, lanjut);
+      }, jedaPantau());
+    };
+    putar();
   }
   function stopPolling() {
-    if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+    genPantau++;
+    if (pollTimer) { clearTimeout(pollTimer); pollTimer = null; }
   }
 
   /** Ambil daftar kegiatan dari Sheet (agar bisa dipakai di perangkat lain). */
@@ -1891,6 +2288,12 @@
     ["#pvInstansiSel", "#pvBagianSel"].forEach((id) => $(id).addEventListener("change", onPilihChange));
     $("#pvJenisNo").addEventListener("change", () => { $("#pvNip").placeholder = CONTOH_NO[jenisNo($("#pvJenisNo").value)]; });
 
+    // Saat banyak peserta mengirim bersamaan, aplikasi mencoba ulang sendiri.
+    const pesanCobaUlang = (n, e) => {
+      const sebab = e && e.code === "SIBUK" ? "Server sedang ramai" : "Koneksi terputus";
+      showStatus(sebab + ", mencoba lagi otomatis (" + n + ")… Jangan tutup halaman ini.", "");
+    };
+
     form.addEventListener("submit", (ev) => {
       ev.preventDefault();
       if (peran) {
@@ -1898,7 +2301,7 @@
         const ctl = form.querySelectorAll("button");
         ctl.forEach((i) => { i.disabled = true; });
         showStatus("Mengirim…", "");
-        window.Online.signOfficial(pvRouteId, peran, pvPad.toCompactDataURL(), token).then(() => {
+        window.Online.signOfficial(pvRouteId, peran, pvPad.toCompactDataURL(), token, pesanCobaUlang).then(() => {
           showStatus("", "");
           form.classList.add("hidden");
           $("#pvDoneName").textContent = $("#pvRoleName").textContent;
@@ -1926,7 +2329,7 @@
       const controls = form.querySelectorAll("input, button, select");
       controls.forEach((i) => { i.disabled = true; });
       showStatus("Mengirim…", "");
-      window.Online.submit(pvRouteId, peserta, pvPad.toCompactDataURL()).then(() => {
+      window.Online.submit(pvRouteId, peserta, pvPad.toCompactDataURL(), { onRetry: pesanCobaUlang }).then(() => {
         try { localStorage.setItem(sentKey, JSON.stringify({ nama: nama, at: Date.now() })); } catch (e) { /* abaikan */ }
         showStatus("", "");
         showDone(nama);
@@ -2035,6 +2438,7 @@
     $("#btnExportCSV").addEventListener("click", exportCSV);
     $("#btnExportExcel").addEventListener("click", exportExcel);
     $("#btnExportPDF").addEventListener("click", exportPDF);
+    $("#btnExportWord").addEventListener("click", exportWord);
     $("#btnExportZip").addEventListener("click", exportZip);
     $("#btnBackup").addEventListener("click", backupAll);
   }
@@ -2057,11 +2461,17 @@
     renderAll();
     renderSemuaPilih();
     updateSyncChipIdle();
-    if (window.Online.hasAdmin()) {
-      syncPejabatFromServer();
-      syncReferensiFromServer();
-      syncMeetingsFromServer().then(startPolling).catch(() => startPolling());
-    }
+    muatTtdDariIdb().then(() => {
+      simpanTertunda = false;
+      saveState(); // pindahkan gambar lama dari localStorage ke IndexedDB
+      renderTable();
+      renderPengesahan();
+      if (window.Online.hasAdmin()) {
+        syncPejabatFromServer();
+        syncReferensiFromServer();
+        syncMeetingsFromServer().then(startPolling).catch(() => startPolling());
+      }
+    });
   }
 
   if (document.readyState === "loading") {
