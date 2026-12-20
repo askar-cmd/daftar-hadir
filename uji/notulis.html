@@ -1,0 +1,15 @@
+<!doctype html><meta charset="utf-8"><title>Buka link notulis (uji)</title>
+<script>
+// Halaman bantu uji tampilan: cari token notulis kegiatan aktif di server tiruan, lalu buka link notulis.
+var st = JSON.parse(localStorage.getItem("demo_gas_store") || "null");
+var id = localStorage.getItem("dh_active");
+var tok = "";
+if (st) Object.values(st.sheets).forEach(function (ss) { ss.sheets.forEach(function (sh) {
+  if (sh.name !== "Kegiatan") return;
+  var head = sh.data[0] || [];
+  var iId = head.indexOf("ID Kegiatan"), iTok = head.indexOf("Token Link Notulis");
+  sh.data.forEach(function (r) { if (r[iId] === id) tok = r[iTok]; });
+}); });
+document.write(tok ? '<a id="l" href="../index.html?m=' + encodeURIComponent(id) + '&peran=notulis&k=' + encodeURIComponent(tok) + '">buka</a>' : "token tidak ditemukan");
+if (tok) location.href = document.getElementById("l").href;
+</script>
