@@ -107,7 +107,7 @@ function gantiKunciAdmin() {
 /* =================== Pintu masuk aplikasi web =================== */
 
 function doGet() {
-  return balas_({ ok: true, app: 'daftar-hadir', versi: 6 });
+  return balas_({ ok: true, app: 'daftar-hadir', versi: 7 });
 }
 
 function doPost(e) {
@@ -529,7 +529,14 @@ function bersihkanNotulen_(n) {
     acara: teksNotulen_(n.acara, 10000),
     pembahasan: (Array.isArray(n.pembahasan) ? n.pembahasan : []).slice(0, 40).map(function (x) {
       x = x || {};
-      return { judul: teksNotulen_(x.judul, 300), isi: teksNotulen_(x.isi, 30000) };
+      return {
+        judul: teksNotulen_(x.judul, 300),
+        pembicara: (Array.isArray(x.pembicara) ? x.pembicara : []).slice(0, 100).map(function (b) {
+          b = b || {};
+          return { nama: teksNotulen_(b.nama, 300), komentar: teksNotulen_(b.komentar, 20000) };
+        }),
+        isi: teksNotulen_(x.isi, 30000)
+      };
     }),
     keputusan: (Array.isArray(n.keputusan) ? n.keputusan : []).slice(0, 200).map(function (x) {
       x = x || {};

@@ -107,7 +107,7 @@ Sheet, folder, dan Kunci Admin tetap sama; cukup ganti isi skrip dan terbitkan v
 3. Klik **Terapkan > Kelola deployment**, klik ikon **pensil** pada deployment yang ada.
 4. Di kotak **Versi**, pilih **Versi baru**, lalu klik **Terapkan**.
 5. URL aplikasi web **tidak berubah**, jadi tidak perlu mengubah apa pun di aplikasi.
-6. Untuk memastikan, buka URL aplikasi web di browser. Tulisan `"versi":6` (atau lebih baru)
+6. Untuk memastikan, buka URL aplikasi web di browser. Tulisan `"versi":7` (atau lebih baru)
    berarti skrip terbaru sudah berjalan.
 
 Jangan membuat "Deployment baru", karena itu menghasilkan URL lain.

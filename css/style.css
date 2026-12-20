@@ -315,6 +315,12 @@ body {
 .nt-kep-meta { display: grid; grid-template-columns: 1fr 170px auto; gap: 8px; align-items: end; }
 .nt-kep-meta label { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; font-weight: 600; color: var(--muted); }
 .nt-hapus { flex: none; }
+.nt-pbc-daftar { display: flex; flex-direction: column; gap: 8px; padding-left: 30px; }
+.nt-pbc { border-left: 3px solid #cfe3e3; padding: 4px 0 4px 10px; display: flex; flex-direction: column; gap: 6px; }
+.nt-pbc-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.nt-pbc-label { font-size: 12.5px; font-weight: 600; color: var(--muted); }
+.nt-topik > .nt-tambah-pbc { align-self: flex-start; margin-left: 30px; }
+.nt-topik > .nt-pbc-label, .nt-topik > textarea[data-t="isi"] { margin-left: 30px; width: calc(100% - 30px); }
 .nt-aksi { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 14px; }
 .nt-status { font-size: 13px; color: var(--muted); }
 .nt-status.ok { color: #0f7a4a; }
