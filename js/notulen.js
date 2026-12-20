@@ -208,7 +208,6 @@
     }
     const kabari = () => { if (opsi.ubah) opsi.ubah(normal(n)); };
     wadah.addEventListener("input", () => { baca(); kabari(); });
-    wadah.addEventListener("change", () => { baca(); kabari(); });
     wadah.addEventListener("click", (ev) => {
       const b = ev.target.closest("button");
       if (!b || !wadah.contains(b)) return;
