@@ -44,7 +44,7 @@ Aplikasi online: `https://askar-cmd.github.io/daftar-hadir/`
 - 🗒️ **Notulen rapat**: notulis mengisi pembukaan, rangkaian acara, pembahasan per topik, keputusan
   dengan penanggung jawab (PIC) dan target selesai, serta penutup. Bisa diisi di aplikasi penyelenggara
   atau dari HP notulis lewat link tanda tangan Notulis; tersimpan otomatis di lembar `Notulen`.
-  Dicetak ke Word dan PDF dengan format Notulen Rapat Dinas (kop, Times New Roman 12, tabel keputusan,
+  Dicetak ke Word dan PDF dengan format Notulen Rapat Dinas (kop, Arial 12, tabel keputusan,
   pengesahan Pimpinan Rapat dan Notulis).
 - 👥 **Sampai 2.000 peserta per kegiatan**: lihat bagian Kapasitas di bawah.
 
