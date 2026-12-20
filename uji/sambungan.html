@@ -1,0 +1,30 @@
+<!DOCTYPE html><html lang="id"><head><meta charset="utf-8"><title>Uji sambungan server</title>
+<style>body{font-family:Arial;padding:16px}li{margin:6px 0}.ok{color:green}.err{color:#c00}</style></head><body>
+<h2>Uji sambungan server daftar hadir</h2><ol id="out"></ol>
+<script>
+var URL_SERVER = "https://script.google.com/macros/s/AKfycbwCDb9kkM-c_YWK7BULkZm5tFM6QxhsLTVkZraPTMpFPqm606_anCnVz4a5Evlr5DPz/exec";
+var base = {id:"mujicoba0001", judul:"Rapat Uji Coba", tanggal:"2026-12-20", waktuMulai:"20:00", waktuSelesai:"21:00", mode:"Daring", tempat:"", pimpinan:"Dr. Contoh Nama, S.Ft.Physio,.M.Kes", notulis:"Nama Contoh, S.Kep,Ns.,M.Kes", agenda:"1. Rapat ujicoba\n2. Diskusi", linkZoom:"https://us02web.zoom.us/j/12345678901?pwd=AbCdEfGhIjKlMnOpQrStUv.1", idRapat:"123", passcode:"123", status:"Dibuka"};
+function clone(o){return JSON.parse(JSON.stringify(o));}
+var tests = [
+ ["ping", {action:"ping"}],
+ ["info tidak ada", {action:"info", id:"ujisambungan03"}],
+ ["saveMeeting lengkap (kunci salah)", {action:"saveMeeting", adminKey:"SALAH", meeting:base}],
+ ["saveMeeting tanpa linkZoom", {action:"saveMeeting", adminKey:"SALAH", meeting:(function(){var m=clone(base);m.linkZoom="";return m;})()}],
+ ["saveMeeting zoom tanpa pwd", {action:"saveMeeting", adminKey:"SALAH", meeting:(function(){var m=clone(base);m.linkZoom="https://us02web.zoom.us/j/12345678901";return m;})()}],
+ ["saveMeeting agenda satu baris", {action:"saveMeeting", adminKey:"SALAH", meeting:(function(){var m=clone(base);m.agenda="Rapat ujicoba";m.linkZoom="";return m;})()}],
+ ["ping dengan teks url", {action:"ping", catatan:"https://example.com/a?b=c"}],
+ ["ping dengan zoom", {action:"ping", catatan:"https://us02web.zoom.us/j/12345678901?pwd=AbCd.1"}]
+];
+var out=document.getElementById("out");
+function run(i){
+ if(i>=tests.length){var li=document.createElement("li");li.textContent="SELESAI";out.appendChild(li);return;}
+ var t=tests[i], li=document.createElement("li"); li.textContent=t[0]+": ..."; out.appendChild(li);
+ var t0=Date.now();
+ fetch(URL_SERVER,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify(t[1]),redirect:"follow"})
+  .then(function(r){return r.text().then(function(x){return r.status+" "+x.slice(0,160);});})
+  .then(function(x){li.textContent=t[0]+" => "+x+" ("+(Date.now()-t0)+" ms)";li.className="ok";})
+  .catch(function(e){li.textContent=t[0]+" => GAGAL: "+e.message+" ("+(Date.now()-t0)+" ms)";li.className="err";})
+  .then(function(){run(i+1);});
+}
+run(0);
+</script></body></html>
