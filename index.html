@@ -31,6 +31,47 @@
 
   <main class="container">
 
+    <!-- ============ Tampilan Peserta (via link ?m=...) ============ -->
+    <section id="participantView" class="card hidden">
+      <div class="card-head">
+        <h2 id="pvTitle">Daftar Hadir Kegiatan</h2>
+        <span class="chip" id="pvMeta"></span>
+      </div>
+      <div id="pvInfo" class="save-note"></div>
+      <form id="pvForm" autocomplete="off">
+        <div class="grid">
+          <div class="field span2">
+            <label for="pvNama">Nama Lengkap *</label>
+            <input type="text" id="pvNama" placeholder="Nama Anda" required>
+          </div>
+          <div class="field">
+            <label for="pvNip">NIP / NIM (opsional)</label>
+            <input type="text" id="pvNip" placeholder="mis. 198012312010121001">
+          </div>
+          <div class="field">
+            <label for="pvJabatan">Jabatan / Profesi</label>
+            <input type="text" id="pvJabatan" placeholder="mis. Dosen">
+          </div>
+          <div class="field span2">
+            <label for="pvInstansi">Instansi / Unit</label>
+            <input type="text" id="pvInstansi" placeholder="mis. Poltekkes Kemenkes Makassar">
+          </div>
+        </div>
+
+        <h3 class="pv-sig-title">✍️ Tanda Tangan Digital</h3>
+        <div class="sig-canvas-box pv-canvas">
+          <canvas id="pvCanvas"></canvas>
+          <div id="pvPlaceholder" class="sig-placeholder">Gambar tanda tangan di sini</div>
+        </div>
+
+        <div class="form-actions">
+          <button type="button" class="btn btn-danger" id="pvClear">⟲ Bersihkan</button>
+          <button type="submit" class="btn btn-primary" id="pvSubmit">✔ Kirim Tanda Tangan</button>
+        </div>
+        <p id="pvStatus" class="pv-status"></p>
+      </form>
+    </section>
+
     <!-- ============ 1. Data Kegiatan ============ -->
     <section class="card">
       <div class="card-head">
@@ -101,6 +142,7 @@
 
         <div class="form-actions">
           <button type="submit" class="btn btn-primary" id="btnSaveMeeting">💾 Simpan Data Kegiatan</button>
+          <button type="button" class="btn btn-ghost" id="btnShare">🔗 Bagikan Link</button>
         </div>
       </form>
     </section>
@@ -195,6 +237,27 @@
     <p class="footer-note">Aplikasi berjalan sepenuhnya di perangkat/doom Anda. Tidak ada data yang dikirim ke server lain.</p>
   </main>
 
+  <!-- ============ Modal Bagikan Link ============ -->
+  <div id="shareModal" class="modal-overlay hidden" aria-hidden="true">
+    <div class="modal">
+      <div class="modal-head">
+        <div>
+          <h3>Bagikan Link Kegiatan</h3>
+          <p class="modal-sub">Peserta membuka link di HP masing-masing lalu menandatangani.</p>
+        </div>
+        <button type="button" id="shareClose" class="btn btn-ghost btn-icon" aria-label="Tutup">&times;</button>
+      </div>
+      <div class="share-body">
+        <div class="share-qr-wrap"><img id="shareQR" alt="Kode QR"></div>
+        <div class="share-link-row">
+          <input type="text" id="shareLink" readonly>
+          <button type="button" id="copyLink" class="btn btn-primary">Salin</button>
+        </div>
+        <p class="share-note">⚠️ Pastikan <em>Firebase</em> sudah dikonfigurasi dan data kegiatan sudah disimpan sebelum dibagikan.</p>
+      </div>
+    </div>
+  </div>
+
   <!-- ============ Modal Tanda Tangan ============ -->
   <div id="signatureModal" class="modal-overlay hidden" aria-hidden="true">
     <div class="modal">
@@ -225,6 +288,10 @@
   <script src="lib/xlsx.full.min.js"></script>
   <script src="lib/jspdf.umd.min.js"></script>
   <script src="lib/jspdf.plugin.autotable.min.js"></script>
+  <script src="lib/firebase-app-compat.js"></script>
+  <script src="lib/firebase-database-compat.js"></script>
+  <script src="js/firebase-config.js"></script>
+  <script src="js/online.js"></script>
   <script src="js/signature.js"></script>
   <script src="js/app.js"></script>
 </body>
