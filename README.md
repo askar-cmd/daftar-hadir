@@ -1,37 +1,47 @@
 # 📋 Daftar Hadir Rapat & Kegiatan
 
-Aplikasi web statis untuk **daftar hadir rapat/kegiatan** dengan **tanda tangan digital**
-di layar sentuh ponsel. Dapat ekspor ke **PDF**, **Excel (.xlsx)**, **CSV**, **JSON**,
-dan **ZIP foto tanda tangan**. Tidak butuh server/database — semua berjalan di browser.
+Aplikasi web untuk **daftar hadir rapat/kegiatan** Poltekkes Kemenkes Makassar dengan
+**tanda tangan digital** di layar sentuh. Penyelenggara membuat kegiatan, lalu mengirim
+**link** (atau kode QR) ke peserta. Peserta mengisi data dan tanda tangan **di HP
+masing-masing**, dan hasilnya tersimpan di **Google Sheet** serta **Google Drive**
+penyelenggara.
+
+Aplikasi online: `https://askar-cmd.github.io/daftar-hadir/`
 
 ---
 
 ## ✨ Fitur
 
-- 📝 **Data kegiatan**: judul, tanggal, waktu, tempat, notulen/penyelenggara.
-- 👥 **Peserta**: tambah nama, NIP, jabatan, instansi.
-- ✍️ **Tanda tangan digital** di layar sentuh (canvas) — mendukung sentuh, stylus, dan tetikus.
-- 💾 **Simpan otomatis** di browser (`localStorage`) + **cadangan penuh** ke file.
-- 📤 **Ekspor**:
-  - **PDF** — dokumen Daftar Hadir dengan foto tanda tangan ter-embed.
-  - **Excel (.xlsx)** — lembar data Daftar Hadir Kegiatan.
-  - **CSV** — data kehadiran (untuk rekapitulasi).
-  - **JSON** — data mentah kegiatan.
-  - **ZIP** — semua foto tanda tangan (PNG) per peserta.
+- 📝 **Data kegiatan**: nama kegiatan, tanggal, waktu, mode (luring/daring/hybrid),
+  tempat, pimpinan rapat, notulis, agenda, info Zoom.
+- 🔗 **Link untuk peserta**: satu link unik per kegiatan, bisa dikirim lewat
+  WhatsApp, disalin, atau ditampilkan sebagai **kode QR**.
+- 📱 **Isi sendiri di HP**: peserta mengisi nama, NIP/NIM, jabatan, instansi, dan
+  **tanda tangan dengan jari/stylus**.
+- ☁️ **Tersimpan di Google**: setiap peserta menjadi satu baris di Google Sheet,
+  gambar tanda tangan (PNG) tersimpan di folder Drive per kegiatan.
+- 🔄 **Pantau langsung**: daftar peserta di layar penyelenggara diperbarui otomatis.
+- 🚫 **Anti isian ganda**: nama yang sama tidak bisa mengisi dua kali pada kegiatan yang sama.
+- 🔒 **Tutup pengisian**: penyelenggara bisa menutup link setelah kegiatan selesai.
+- 💻 **Bisa di banyak perangkat**: penyelenggara bisa membuka data kegiatan di
+  perangkat lain dengan Kunci Admin yang sama.
+- ✍️ Penyelenggara tetap bisa menambah peserta dan meminta tanda tangan langsung di
+  perangkatnya.
+- 📤 **Ekspor**: PDF (dengan tanda tangan), Excel, CSV, JSON, ZIP tanda tangan,
+  dan cadangan penuh.
 
 ---
 
-## 🚀 Cara Menjalankan
+## 🚀 Pemasangan
 
-Tidak perlu install apa pun. Buka `index.html` di browser (ponsel/desktop):
+1. **Server Google Sheet** (sekali saja): ikuti
+   [server/PANDUAN-PASANG.md](server/PANDUAN-PASANG.md). Hasilnya URL Aplikasi web
+   dan Kunci Admin.
+2. Isi URL tersebut di `js/config.js` (`SERVER_URL`).
+3. Buka aplikasi, klik **⚙ Pengaturan**, isi **Kunci Admin**.
 
-- **Dari folder lokal / Google Drive**: klik dua kali `index.html` (atau buka via
-  browser → Ctrl/Cmd+O).
-- **Online (GitHub Pages)**: setelah dipush ke GitHub, buka
-  `https://<username>.github.io/daftar-hadir/`.
-
-> 💡 Untuk hasil terbaik, buka di **ponsel** (layar sentuh) supaya tanda tangan
-> bisa digambar langsung.
+Tanpa server, aplikasi tetap bisa dipakai di satu perangkat (peserta menandatangani
+di perangkat penyelenggara), tetapi link untuk peserta belum bisa dibuat.
 
 ---
 
@@ -39,51 +49,32 @@ Tidak perlu install apa pun. Buka `index.html` di browser (ponsel/desktop):
 
 ```
 daftar-hadir/
-├── index.html              # Halaman utama
-├── css/style.css           # Gaya/tampilan
+├── index.html              # Halaman utama (penyelenggara & peserta)
+├── css/style.css           # Tampilan
 ├── js/
-│   ├── signature.js        # Modul tanda tangan (canvas touch)
+│   ├── config.js           # Alamat server Google Apps Script
+│   ├── online.js           # Penghubung ke server
+│   ├── signature.js        # Kanvas tanda tangan (sentuh, stylus, tetikus)
+│   ├── logos.js            # Logo untuk kop PDF
 │   └── app.js              # Logika utama & ekspor
-├── lib/                    # Pustaka lokal (offline-ready)
-│   ├── jszip.min.js        # ZIP
-│   ├── xlsx.full.min.js    # Excel
-│   ├── jspdf.umd.min.js    # PDF
-│   └── jspdf.plugin.autotable.min.js
-└── README.md
+├── server/
+│   ├── Code.gs             # Skrip server (Google Apps Script)
+│   └── PANDUAN-PASANG.md   # Panduan pemasangan server
+├── lib/                    # Pustaka lokal (ZIP, Excel, PDF, kode QR)
+└── img/                    # Logo
 ```
-
----
-
-## 📥 Cara Menyimpan ke Google Drive
-
-Data aplikasi **tersimpan otomatis di browser** (localStorage). Untuk memindahkan/
-mencadangkan ke Google Drive:
-
-1. Buka aplikasi → bagian **3. Ekspor & Cadangan**.
-2. Klik **Cadangan Penuh** → unduh file `.json` (berisi semua kegiatan).
-3. Pindahkan file `.json` tersebut ke folder Google Drive Anda (mis.
-   `G:\My Drive\daftar-hadir\hasil`).
-4. Saat berpindah perangkat, buka file cadangan tersebut untuk memulihkan data.
-
-Hasil ekspor (PDF/Excel/CSV/JSON/ZIP) juga turun ke folder **Unduhan** perangkat —
-pindahkan ke folder Google Drive pilihan Anda.
-
----
-
-## 🔧 Pengaturan GitHub
-
-1. Buat repo publik `daftar-hadir` di GitHub.
-2. Push folder aplikasi ke repo (`main`).
-3. Aktifkan **GitHub Pages** (Settings → Pages → `Deploy from a branch` →
-   `main` → `/root` → Save).
-4. Aplikasi online di `https://<username>.github.io/daftar-hadir/`.
 
 ---
 
 ## 🛠️ Catatan Teknis
 
-- **Tanpa server**: semua data diproses di perangkat; tidak ada data terkirim ke server lain.
-- **Ekspor Excel** menampilkan status tanda tangan (Ada/Belum); **foto aslinya** ada di
-  ekspor PDF dan ZIP.
-- **Dukungan browser**: Chrome/Edge/Firefox/Safari terbaru (butuh dukungan
-  Pointer Events + Canvas).
+- **Data**: lembar `Kegiatan` dan `Peserta` di spreadsheet
+  *Daftar Hadir Kegiatan (Data Aplikasi)*; tanda tangan di folder
+  *Daftar Hadir Kegiatan - Tanda Tangan*, satu subfolder per kegiatan.
+- **Keamanan**: peserta hanya bisa membaca judul dan jadwal kegiatan serta mengirim
+  daftar hadir. Melihat, mengubah, dan menghapus data memerlukan **Kunci Admin**, yang
+  hanya tersimpan di perangkat penyelenggara (tidak ditulis di kode).
+- **Peserta yang dihapus** ditandai `Dihapus` di Sheet dan berkas tanda tangannya
+  dipindah ke Sampah Drive (bisa dipulihkan 30 hari).
+- **Kode QR** dibuat langsung di perangkat (pustaka `qrcode-generator`, lisensi MIT).
+- **Dukungan browser**: Chrome/Edge/Firefox/Safari terbaru.

@@ -1,100 +1,93 @@
 /**
- * Modul Online — integrasi Firebase Realtime Database.
- * Menghubungkan perangkat peserta (HP) dengan pengatur rapat (admin) lewat
- * link unik per kegiatan (?m=<id>). Semua tanda tangan peserta terkumpul
- * ke node /meetings/<id>/participants.
+ * Modul Online: penghubung ke server Google Apps Script
+ * (data di Google Sheet, tanda tangan di Google Drive pemilik).
+ *
+ * - Peserta: membuka link ?m=<id>, mengisi data + tanda tangan, lalu mengirim.
+ * - Penyelenggara: perlu Kunci Admin (disimpan di perangkat ini saja) untuk
+ *   menyimpan kegiatan, melihat dan menghapus peserta.
  */
 (function () {
   "use strict";
 
+  const LS_ADMIN_KEY = "dh_admin_key";
+
   const Online = {
+    url: "",
     available: false,
-    db: null,
-    _listeners: {},
 
     init() {
-      if (this.available) return true;
-      if (!window.firebase || !window.firebase.database) {
-        console.warn("Firebase SDK tidak termuat.");
-        return false;
-      }
-      const cfg = window.FIREBASE_CONFIG;
-      if (!cfg || !cfg.databaseURL || cfg.databaseURL.indexOf("ISI_") === 0) {
-        console.warn("Firebase belum dikonfigurasi (isi js/firebase-config.js).");
-        return false;
-      }
+      const cfg = window.APP_CONFIG || {};
+      const url = String(cfg.SERVER_URL || "").trim();
+      this.url = /^https:\/\/script\.google(usercontent)?\.com\//.test(url) ? url : "";
+      this.available = !!this.url;
+      return this.available;
+    },
+
+    getAdminKey() {
+      try { return localStorage.getItem(LS_ADMIN_KEY) || ""; } catch (e) { return ""; }
+    },
+    setAdminKey(k) {
       try {
-        this.app = window.firebase.initializeApp(cfg);
-        this.db = window.firebase.database();
-        this.available = true;
-        return true;
-      } catch (e) {
-        console.error("Gagal init Firebase:", e);
-        return false;
-      }
+        if (k) localStorage.setItem(LS_ADMIN_KEY, k);
+        else localStorage.removeItem(LS_ADMIN_KEY);
+      } catch (e) { /* abaikan */ }
+    },
+    hasAdmin() {
+      return this.available && !!this.getAdminKey();
     },
 
-    _meetingRef(id) {
-      return this.db.ref("meetings/" + id);
-    },
-    _participantsRef(id) {
-      return this._meetingRef(id).child("participants");
-    },
-
-    /** Simpan info kegiatan ke Firebase agar peserta bisa melihat judulnya. */
-    syncInfo(m) {
-      if (!this.available || !m || !m.id) return Promise.resolve();
-      return this._meetingRef(m.id).child("info").set({
-        judul: m.judul || "",
-        tanggal: m.tanggal || "",
-        waktuMulai: m.waktuMulai || "",
-        waktuSelesai: m.waktuSelesai || "",
-        mode: m.mode || "Luring",
-        tempat: m.tempat || "",
-        pimpinan: m.pimpinan || "",
-        notulis: m.notulis || "",
-        agenda: m.agenda || "",
-        linkZoom: m.linkZoom || "",
-        idRapat: m.idRapat || "",
-        passcode: m.passcode || "",
-        createdAt: m.createdAt || Date.now()
-      }).catch((e) => console.warn("syncInfo gagal:", e));
-    },
-
-    /** Peserta mengirim tanda tangan. Menghasilkan kunci unik. */
-    submitSignature(mId, p) {
-      if (!this.available) return Promise.reject(new Error("Online belum aktif"));
-      return this._participantsRef(mId).push({
-        nama: p.nama || "",
-        nip: p.nip || "",
-        jabatan: p.jabatan || "",
-        instansi: p.instansi || "",
-        ttd: p.ttd || "",
-        ttdTs: p.ttdTs || Date.now(),
-        byParticipant: true,
-        submittedAt: Date.now()
-      });
+    /** Kirim permintaan ke server. Hasil: objek JSON; galat dilempar dengan .code. */
+    call(action, payload, opts) {
+      if (!this.available) return Promise.reject(Object.assign(new Error("Server belum diatur."), { code: "NO_SERVER" }));
+      const body = Object.assign({ action: action }, payload || {});
+      if (opts && opts.admin) body.adminKey = this.getAdminKey();
+      const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+      const timer = ctrl ? setTimeout(() => ctrl.abort(), 45000) : null;
+      return fetch(this.url, {
+        method: "POST",
+        // text/plain agar tidak memicu preflight CORS di Apps Script
+        headers: { "Content-Type": "text/plain;charset=utf-8" },
+        body: JSON.stringify(body),
+        redirect: "follow",
+        signal: ctrl ? ctrl.signal : undefined
+      }).then((r) => {
+        if (!r.ok) throw new Error("Server menjawab " + r.status);
+        return r.json();
+      }).then((res) => {
+        if (!res || !res.ok) {
+          throw Object.assign(new Error((res && res.error) || "Permintaan gagal."), { code: res && res.code });
+        }
+        return res;
+      }).catch((e) => {
+        if (e && e.name === "AbortError") throw Object.assign(new Error("Server terlalu lama menjawab."), { code: "TIMEOUT" });
+        if (e && !e.code && /Failed to fetch|NetworkError|Load failed/i.test(e.message || "")) {
+          throw Object.assign(new Error("Tidak dapat terhubung. Periksa koneksi internet."), { code: "NETWORK" });
+        }
+        throw e;
+      }).finally(() => { if (timer) clearTimeout(timer); });
     },
 
-    /** Subscribe kiriman peserta. cb(obj) dipanggil dgn map participants. */
-    subscribeParticipants(mId, cb) {
-      if (!this.available) return;
-      const ref = this._participantsRef(mId);
-      const handler = (snap) => cb(snap.val() || {});
-      ref.on("value", handler);
-      this._listeners[mId] = ref;
+    ping() { return this.call("ping", {}, { admin: true }); },
+    info(id) { return this.call("info", { id: id }); },
+    saveMeeting(m) {
+      return this.call("saveMeeting", {
+        meeting: {
+          id: m.id, judul: m.judul, tanggal: m.tanggal, waktuMulai: m.waktuMulai,
+          waktuSelesai: m.waktuSelesai, mode: m.mode, tempat: m.tempat, pimpinan: m.pimpinan,
+          notulis: m.notulis, agenda: m.agenda, linkZoom: m.linkZoom, idRapat: m.idRapat,
+          passcode: m.passcode, status: m.status
+        }
+      }, { admin: true });
     },
-
-    unsubscribe(mId) {
-      const ref = this._listeners[mId];
-      if (ref) { ref.off(); delete this._listeners[mId]; }
-    },
-
-    resolveInfo(mId) {
-      if (!this.available) return Promise.resolve(null);
-      return this._meetingRef(mId).child("info").once("value")
-        .then((snap) => snap.val())
-        .catch(() => null);
+    listMeetings() { return this.call("listMeetings", {}, { admin: true }); },
+    listPeserta(id, known) { return this.call("listPeserta", { id: id, known: known || [] }, { admin: true }); },
+    deletePeserta(id, pid) { return this.call("deletePeserta", { id: id, pid: pid }, { admin: true }); },
+    /** Kirim kehadiran. asAdmin=true dipakai penyelenggara (pid tetap). */
+    submit(id, peserta, ttd, opts) {
+      opts = opts || {};
+      const payload = { id: id, peserta: peserta, ttd: ttd };
+      if (opts.pid) payload.pid = opts.pid;
+      return this.call("submit", payload, { admin: !!opts.asAdmin });
     }
   };
 

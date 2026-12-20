@@ -1,7 +1,8 @@
 /* ============================================================
- * Daftar Hadir Rapat & Kegiatan — Aplikasi Web Statis
+ * Daftar Hadir Rapat & Kegiatan : Aplikasi Web Statis
  * Ekspor: PDF, Excel (.xlsx), CSV, JSON, ZIP (tanda tangan)
- * Penyimpanan: localStorage + backup manual ke file
+ * Penyimpanan: localStorage + (opsional) Google Sheet/Drive lewat server
+ *              Apps Script (lihat js/online.js dan server/Code.gs)
  * ============================================================ */
 (function () {
   "use strict";
@@ -121,7 +122,7 @@
         id: uid(), judul: "Kegiatan Baru",
         tanggal: toISO(now), waktuMulai: toHM(now), waktuSelesai: "", mode: "Luring",
         linkZoom: "", idRapat: "", passcode: "",
-        tempat: "", pimpinan: "", notulis: "", agenda: "",
+        tempat: "", pimpinan: "", notulis: "", agenda: "", status: "Dibuka",
         peserta: [], createdAt: Date.now()
       };
       meetings.push(m);
@@ -165,6 +166,7 @@
     $("#fPimpinan").value = m.pimpinan || "";
     $("#fNotulis").value = m.notulis || "";
     $("#fAgenda").value = m.agenda || "";
+    $("#fTerima").checked = m.status !== "Ditutup";
     updateModeFields();
   }
 
@@ -185,6 +187,11 @@
     m.pimpinan = $("#fPimpinan").value.trim();
     m.notulis = $("#fNotulis").value.trim();
     m.agenda = $("#fAgenda").value.trim();
+    m.mode = $("#fMode").value || "Luring";
+    m.linkZoom = $("#fLinkZoom").value.trim();
+    m.idRapat = $("#fIdRapat").value.trim();
+    m.passcode = $("#fPasscode").value.trim();
+    m.status = $("#fTerima").checked ? "Dibuka" : "Ditutup";
   }
 
   function renderTable() {
@@ -216,6 +223,12 @@
       sSpan.textContent = (p.jabatan || "") + (p.instansi ? " · " + p.instansi : "");
       tdNama.appendChild(nSpan);
       tdNama.appendChild(sSpan);
+      if (p.synced) {
+        const badge = document.createElement("div");
+        badge.className = "src-badge" + (p.sumber === "Link peserta" ? " link" : "");
+        badge.textContent = p.sumber === "Link peserta" ? "📱 Isi sendiri lewat link" : "☁️ Tersimpan di Google Sheet";
+        tdNama.appendChild(badge);
+      }
 
       const tdNip = document.createElement("td");
       tdNip.textContent = p.nip || "-";
@@ -274,28 +287,47 @@
     readFormIntoMeeting();
     saveState();
     renderMeetingSelect();
-    if (window.Online && window.Online.available) window.Online.syncInfo(currentMeeting());
-    showToast("Data kegiatan disimpan.", "ok");
+    const m = currentMeeting();
+    if (!window.Online.hasAdmin()) {
+      showToast("Data kegiatan disimpan di perangkat ini.", "ok");
+      return;
+    }
+    pushMeeting(m).then(() => {
+      showToast("Data kegiatan disimpan ke Google Sheet.", "ok");
+      startPolling();
+    }).catch((e) => {
+      showToast("Tersimpan di perangkat ini, tetapi gagal ke Google Sheet: " + e.message, "err");
+    });
+  }
+
+  function pushMeeting(m) {
+    return window.Online.saveMeeting(m).then(() => {
+      m.serverSaved = true;
+      m.pendingPush = false;
+      saveState();
+      return true;
+    }).catch((e) => {
+      m.pendingPush = true;
+      saveState();
+      throw e;
+    });
   }
 
   function newMeeting() {
     const now = new Date();
-    const prev = activeId;
     const m = {
       id: uid(), judul: "Kegiatan Baru",
       tanggal: toISO(now), waktuMulai: toHM(now), waktuSelesai: "", mode: "Luring",
       linkZoom: "", idRapat: "", passcode: "",
-      tempat: "", pimpinan: "", notulis: "", agenda: "",
+      tempat: "", pimpinan: "", notulis: "", agenda: "", status: "Dibuka",
       peserta: [], createdAt: Date.now()
     };
     meetings.push(m);
     activeId = m.id;
     saveState();
     renderAll();
-    if (window.Online && window.Online.available) {
-      if (prev) window.Online.unsubscribe(prev);
-      setupOrganizerOnline();
-    }
+    lastSyncAt = null;
+    startPolling();
     $("#fJudul").focus();
     showToast("Kegiatan baru dibuat.", "ok");
   }
@@ -330,10 +362,27 @@
 
   function removePeserta(id) {
     const m = currentMeeting();
-    m.peserta = m.peserta.filter((p) => p.id !== id);
-    saveState();
-    renderTable();
-    showToast("Peserta dihapus.");
+    const p = m.peserta.find((x) => x.id === id);
+    if (!p) return;
+    const dropLocal = () => {
+      m.peserta = m.peserta.filter((x) => x.id !== id);
+      saveState();
+      renderTable();
+    };
+    if (!p.synced) {
+      dropLocal();
+      showToast("Peserta dihapus.");
+      return;
+    }
+    if (!window.Online.hasAdmin()) {
+      showToast("Peserta ini tersimpan di Google Sheet. Isi Kunci Admin di Pengaturan untuk menghapusnya.", "err");
+      return;
+    }
+    if (!window.confirm("Hapus " + (p.nama || "peserta ini") + " dari daftar hadir?\nData dan tanda tangannya juga dihapus dari Google Sheet dan Drive.")) return;
+    window.Online.deletePeserta(m.id, p.id).then(() => {
+      dropLocal();
+      showToast("Peserta dihapus dari daftar hadir.", "ok");
+    }).catch((e) => showToast("Gagal menghapus: " + e.message, "err"));
   }
 
   /* ---------- Modal Tanda Tangan ---------- */
@@ -351,6 +400,7 @@
       if (sigPad) sigPad.destroy();
       sigPad = new SignaturePad(canvas);
       const ph = $("#sigPlaceholder");
+      sigPad.onChange = () => ph.classList.toggle("hidden", !sigPad.isEmpty);
       if (p.ttd) { sigPad.loadDataURL(p.ttd); ph.classList.add("hidden"); }
       else { ph.classList.remove("hidden"); }
     }, 30);
@@ -368,15 +418,31 @@
     const p = m.peserta.find((x) => x.id === currentSigParticipant);
     if (!p) return;
     if (!sigPad || sigPad.isEmpty) {
-      showToast("Tanda tangan masih kosong — tulis dulu di kotak.", "err");
+      showToast("Tanda tangan masih kosong, silakan tulis dulu di kotak.", "err");
       return;
     }
-    p.ttd = sigPad.toDataURL();
+    p.ttd = sigPad.toCompactDataURL();
     p.ttdTs = Date.now();
     saveState();
     renderTable();
     closeSignature();
-    showToast("Tanda tangan disimpan.", "ok");
+    if (!window.Online.hasAdmin()) {
+      showToast("Tanda tangan disimpan di perangkat ini.", "ok");
+      return;
+    }
+    const kirim = () => window.Online.submit(m.id,
+      { nama: p.nama, nip: p.nip, jabatan: p.jabatan, instansi: p.instansi },
+      p.ttd, { pid: p.id, asAdmin: true });
+    (m.serverSaved ? Promise.resolve() : pushMeeting(m)).then(kirim).then((res) => {
+      p.synced = true;
+      p.sumber = "Penyelenggara";
+      if (res && res.ts) p.ttdTs = res.ts;
+      saveState();
+      renderTable();
+      showToast("Tanda tangan disimpan ke Google Sheet.", "ok");
+    }).catch((e) => {
+      showToast("Tersimpan di perangkat ini saja: " + e.message, "err");
+    });
   }
 
   /* ---------- Nama file hasil ekspor ---------- */
@@ -602,53 +668,206 @@
     showToast("Cadangan penuh diunduh.", "ok");
   }
 
-  /* ---------- Online / Link per kegiatan ---------- */
-  function getRouteMeetingId() {
-    return new URLSearchParams(location.search).get("m");
+  /* ---------- Sinkron dengan Google Sheet (penyelenggara) ---------- */
+  let pollTimer = null;
+  let lastSyncAt = null;
+
+  function setSyncChip(state, text) {
+    const el = $("#syncChip");
+    if (!el) return;
+    el.className = "chip sync-chip " + (state || "");
+    el.textContent = text;
   }
 
-  function applyRemoteParticipants(remoteMap) {
+  function updateSyncChipIdle() {
+    if (!window.Online.available) { setSyncChip("off", "📴 Hanya di perangkat ini"); return; }
+    if (!window.Online.getAdminKey()) { setSyncChip("warn", "🔑 Isi Kunci Admin di Pengaturan"); return; }
     const m = currentMeeting();
-    if (!m || !remoteMap) return;
-    Object.keys(remoteMap).forEach((k) => {
-      const r = remoteMap[k];
-      if (!r) return;
-      const rid = "remote_" + k;
-      if (m.peserta.some((p) => p.id === rid)) return;
-      m.peserta.push({
-        id: rid,
-        nama: r.nama || "",
-        nip: r.nip || "",
-        jabatan: r.jabatan || "",
-        instansi: r.instansi || "",
-        ttd: r.ttd || null,
-        ttdTs: r.ttdTs || null,
-        byParticipant: true
-      });
+    if (m && !m.serverSaved) { setSyncChip("warn", "☁️ Simpan kegiatan untuk menyambung"); return; }
+    if (lastSyncAt) setSyncChip("ok", "☁️ Tersambung · diperbarui " + toHM(lastSyncAt));
+    else setSyncChip("", "☁️ Menyambung…");
+  }
+
+  function mergeServerPeserta(m, list) {
+    const byId = {};
+    list.forEach((it) => { byId[it.id] = it; });
+    list.forEach((it) => {
+      let p = m.peserta.find((x) => x.id === it.id);
+      if (!p) { p = { id: it.id, ttd: null, ttdTs: null }; m.peserta.push(p); }
+      p.nama = it.nama || "";
+      p.nip = it.nip || "";
+      p.jabatan = it.jabatan || "";
+      p.instansi = it.instansi || "";
+      p.sumber = it.sumber || "";
+      p.synced = true;
+      if (it.ttd) { p.ttd = it.ttd; p.ttdTs = it.ts || p.ttdTs; }
     });
-    renderTable();
+    // Peserta yang sudah dihapus di Sheet / perangkat lain ikut hilang di sini.
+    m.peserta = m.peserta.filter((p) => !p.synced || byId[p.id]);
   }
 
-  function setupOrganizerOnline() {
+  function refreshFromServer(quiet) {
     const m = currentMeeting();
-    if (!m || !window.Online || !window.Online.available) return;
-    window.Online.syncInfo(m);
-    window.Online.subscribeParticipants(m.id, applyRemoteParticipants);
+    if (!m || !window.Online.hasAdmin() || !m.serverSaved) { updateSyncChipIdle(); return Promise.resolve(); }
+    if (!quiet) setSyncChip("", "☁️ Memperbarui…");
+    const known = m.peserta.filter((p) => p.synced && p.ttd && p.ttdTs).map((p) => p.id + "@" + p.ttdTs);
+    return window.Online.listPeserta(m.id, known).then((res) => {
+      if (currentMeeting() !== m) return;
+      mergeServerPeserta(m, res.peserta || []);
+      saveState();
+      renderTable();
+      lastSyncAt = new Date();
+      updateSyncChipIdle();
+    }).catch((e) => {
+      if (e.code === "BUKAN_ADMIN") setSyncChip("err", "🔑 Kunci Admin salah");
+      else setSyncChip("err", "⚠️ Gagal memperbarui");
+      if (!quiet) showToast("Gagal mengambil daftar hadir: " + e.message, "err");
+    });
+  }
+
+  function startPolling() {
+    stopPolling();
+    updateSyncChipIdle();
+    if (!window.Online.hasAdmin()) return;
+    refreshFromServer(true);
+    pollTimer = setInterval(() => { if (!document.hidden) refreshFromServer(true); }, 15000);
+  }
+  function stopPolling() {
+    if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+  }
+
+  /** Ambil daftar kegiatan dari Sheet (agar bisa dipakai di perangkat lain). */
+  function syncMeetingsFromServer() {
+    if (!window.Online.hasAdmin()) return Promise.resolve();
+    return window.Online.listMeetings().then((res) => {
+      const list = res.meetings || [];
+      const pending = [];
+      list.forEach((r) => {
+        let m = meetings.find((x) => x.id === r.id);
+        if (m && m.pendingPush) { pending.push(m); return; }
+        if (!m) {
+          m = { id: r.id, peserta: [], createdAt: Date.now() };
+          meetings.push(m);
+        }
+        ["judul", "tanggal", "waktuMulai", "waktuSelesai", "mode", "tempat", "pimpinan",
+          "notulis", "agenda", "linkZoom", "idRapat", "passcode"].forEach((k) => { m[k] = r[k] || ""; });
+        m.mode = m.mode || "Luring";
+        m.status = r.status === "Ditutup" ? "Ditutup" : "Dibuka";
+        m.serverSaved = true;
+      });
+      meetings.filter((m) => m.pendingPush && pending.indexOf(m) < 0).forEach((m) => pending.push(m));
+      // Hapus "Kegiatan Baru" kosong bawaan bila server sudah punya kegiatan
+      if (list.length) {
+        meetings = meetings.filter((m) => m.serverSaved || m.peserta.length || m.judul !== "Kegiatan Baru" || m.tempat || m.agenda);
+        if (!meetings.find((x) => x.id === activeId)) activeId = meetings[0] && meetings[0].id;
+        ensureMeeting();
+      }
+      saveState();
+      renderAll();
+      return Promise.all(pending.map((m) => pushMeeting(m).catch(() => null)));
+    });
+  }
+
+  /* ---------- Modal Pengaturan ---------- */
+  function openSettings(note) {
+    $("#setServer").textContent = window.Online.available
+      ? "Server Google Sheet sudah dipasang."
+      : "Server Google Sheet belum dipasang (alamat server di js/config.js masih kosong).";
+    $("#setServer").className = "set-status " + (window.Online.available ? "ok" : "err");
+    $("#setKey").value = window.Online.getAdminKey();
+    $("#setNote").textContent = note || "";
+    $("#setResult").textContent = "";
+    $("#settingsModal").classList.remove("hidden");
+    $("#settingsModal").setAttribute("aria-hidden", "false");
+    setTimeout(() => $("#setKey").focus(), 30);
+  }
+  function closeSettings() {
+    $("#settingsModal").classList.add("hidden");
+    $("#settingsModal").setAttribute("aria-hidden", "true");
+  }
+  function saveSettings() {
+    const key = $("#setKey").value.trim();
+    const out = $("#setResult");
+    window.Online.setAdminKey(key);
+    if (!key) {
+      out.textContent = "Kunci Admin dihapus dari perangkat ini.";
+      out.className = "set-status";
+      stopPolling();
+      updateSyncChipIdle();
+      return;
+    }
+    if (!window.Online.available) {
+      out.textContent = "Kunci disimpan, tetapi server belum dipasang.";
+      out.className = "set-status err";
+      return;
+    }
+    out.textContent = "Menguji sambungan…";
+    out.className = "set-status";
+    window.Online.ping().then((res) => {
+      if (!res.admin) {
+        out.textContent = "✖ Kunci Admin salah. Periksa lagi kunci dari log skrip.";
+        out.className = "set-status err";
+        return;
+      }
+      out.textContent = "✔ Tersambung sebagai penyelenggara.";
+      out.className = "set-status ok";
+      syncMeetingsFromServer().then(startPolling).catch(() => startPolling());
+    }).catch((e) => {
+      out.textContent = "✖ " + e.message;
+      out.className = "set-status err";
+    });
+  }
+  function toggleKeyVisibility() {
+    const el = $("#setKey");
+    el.type = el.type === "password" ? "text" : "password";
+    $("#setKeyShow").textContent = el.type === "password" ? "Lihat" : "Sembunyikan";
+  }
+
+  /* ---------- Bagikan link ---------- */
+  function participantUrl(m) {
+    return location.origin + location.pathname + "?m=" + encodeURIComponent(m.id);
+  }
+
+  function renderQR(url) {
+    const img = $("#shareQR");
+    if (typeof window.qrcode !== "function") { img.removeAttribute("src"); return; }
+    const qr = window.qrcode(0, "M");
+    qr.addData(url);
+    qr.make();
+    img.src = qr.createDataURL(6, 8);
   }
 
   function openShareModal() {
     const m = currentMeeting();
     if (!m) return;
-    if (!window.Online || !window.Online.available) {
-      showToast("Firebase belum dikonfigurasi — isi js/firebase-config.js.", "err");
+    if (!window.Online.available) {
+      showToast("Server Google Sheet belum dipasang, jadi link peserta belum bisa dibuat. Lihat panduan di README.", "err");
       return;
     }
-    const url = location.origin + location.pathname + "?m=" + m.id;
-    $("#shareLink").value = url;
-    const qr = $("#shareQR");
-    qr.src = "https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=" + encodeURIComponent(url);
+    if (!window.Online.getAdminKey()) {
+      openSettings("Isi Kunci Admin dulu supaya link peserta bisa dibuat.");
+      return;
+    }
+    readFormIntoMeeting();
+    saveState();
+    renderMeetingSelect();
+    $("#shareReady").classList.add("hidden");
+    $("#shareWait").classList.remove("hidden");
+    $("#shareWait").textContent = "Menyimpan kegiatan ke Google Sheet…";
+    $("#shareTitle").textContent = m.judul || "Kegiatan";
     $("#shareModal").classList.remove("hidden");
     $("#shareModal").setAttribute("aria-hidden", "false");
+    pushMeeting(m).then(() => {
+      const url = participantUrl(m);
+      $("#shareLink").value = url;
+      renderQR(url);
+      $("#shareClosed").classList.toggle("hidden", m.status !== "Ditutup");
+      $("#shareWait").classList.add("hidden");
+      $("#shareReady").classList.remove("hidden");
+      startPolling();
+    }).catch((e) => {
+      $("#shareWait").textContent = "✖ Gagal menyimpan ke Google Sheet: " + e.message;
+    });
   }
   function closeShareModal() {
     $("#shareModal").classList.add("hidden");
@@ -661,8 +880,28 @@
       navigator.clipboard.writeText(el.value).then(done).catch(() => { el.select(); document.execCommand("copy"); done(); });
     } else { el.select(); document.execCommand("copy"); done(); }
   }
+  function inviteText(m, url) {
+    const jam = [m.waktuMulai, m.waktuSelesai].filter(Boolean).join("-").replace(/:/g, ".");
+    const waktu = [m.tanggal ? fmtLongDate(m.tanggal) : "", jam ? "pukul " + jam + " WITA" : ""].filter(Boolean).join(", ");
+    return "Daftar hadir " + (m.judul || "kegiatan") + (waktu ? " (" + waktu + ")" : "") +
+      ".\nSilakan isi daftar hadir dan tanda tangan melalui link berikut:\n" + url;
+  }
+  function shareWhatsApp() {
+    const m = currentMeeting();
+    const url = $("#shareLink").value;
+    window.open("https://wa.me/?text=" + encodeURIComponent(inviteText(m, url)), "_blank", "noopener");
+  }
+  function downloadQR() {
+    const src = $("#shareQR").getAttribute("src");
+    if (!src) return;
+    download("QR_" + baseName() + ".gif", dataUrlToBlob(src));
+  }
 
   /* ---------- Mode Peserta (buka link ?m=...) ---------- */
+  function getRouteMeetingId() {
+    return new URLSearchParams(location.search).get("m");
+  }
+
   let pvPad = null;
   let pvRouteId = null;
 
@@ -673,70 +912,116 @@
     });
     const sw = document.querySelector(".meeting-switch");
     if (sw) sw.style.display = "none";
-
+    const fn = document.querySelector(".footer-note");
+    if (fn) fn.textContent = "Data Anda dikirim ke penyelenggara kegiatan dan hanya dipakai untuk daftar hadir.";
     $("#participantView").classList.remove("hidden");
 
-    const showStatus = (msg, ok) => {
+    const form = $("#pvForm");
+    const done = $("#pvDone");
+    const showStatus = (msg, kind) => {
       const s = $("#pvStatus");
       s.textContent = msg;
-      s.className = "pv-status " + (ok ? "ok" : "err");
+      s.className = "pv-status " + (kind || "");
+    };
+    const stop = (title, msg) => {
+      $("#pvTitle").textContent = title;
+      $("#pvMeta").textContent = "";
+      $("#pvInfo").textContent = msg;
+      form.classList.add("hidden");
     };
 
-    if (!window.Online || !window.Online.available) {
-      $("#pvTitle").textContent = "Kegiatan tidak tersedia";
-      $("#pvInfo").innerHTML = "Mode online belum aktif. Hubungi penyelenggara / pastikan Firebase dikonfigurasi.";
+    form.classList.add("hidden");
+    $("#pvInfo").textContent = "Memuat data kegiatan…";
+
+    if (!window.Online.available) {
+      stop("Daftar hadir belum aktif", "Pengisian lewat link belum dapat dipakai. Silakan hubungi penyelenggara kegiatan.");
       return;
     }
 
-    window.Online.resolveInfo(routeId).then((info) => {
-      if (!info || !info.judul) {
-        $("#pvTitle").textContent = "Kegiatan tidak ditemukan";
-        $("#pvInfo").textContent = "Tidak ada data kegiatan untuk link ini.";
-        return;
-      }
-      $("#pvTitle").textContent = info.judul;
-      const modeMap = { Luring: "Luring (Offline)", Daring: "Daring (Online)", Hybrid: "Hybrid (Offline & Online)" };
-      let meta = [];
-      if (info.tanggal) meta.push(info.tanggal);
-      if (info.waktuMulai) meta.push(info.waktuMulai + (info.waktuSelesai ? "–" + info.waktuSelesai : ""));
-      if (info.mode) meta.push(modeMap[info.mode] || info.mode);
+    const sentKey = "dh_sent_" + routeId;
+    const showDone = (nama) => {
+      form.classList.add("hidden");
+      $("#pvDoneName").textContent = nama ? "Terima kasih, " + nama + "." : "Terima kasih.";
+      done.classList.remove("hidden");
+    };
+
+    window.Online.info(routeId).then((res) => {
+      const info = res.info || {};
+      $("#pvTitle").textContent = info.judul || "Daftar Hadir Kegiatan";
+      const meta = [];
+      if (info.tanggal) meta.push(fmtLongDate(info.tanggal));
+      if (info.waktuMulai) meta.push(info.waktuMulai + (info.waktuSelesai ? "–" + info.waktuSelesai : "") + " WITA");
+      if (info.mode) meta.push(modeLabel(info.mode));
       if (info.tempat) meta.push(info.tempat);
       $("#pvMeta").textContent = meta.join(" · ");
-      $("#pvInfo").innerHTML = info.agenda
-        ? "<b>Agenda:</b> " + info.agenda.replace(/\n/g, "<br>")
-        : "";
+      $("#pvInfo").textContent = info.agenda ? "Agenda: " + info.agenda : "";
+      $("#pvInfo").classList.toggle("hidden", !info.agenda);
+      if (info.status === "Ditutup") {
+        stop(info.judul || "Daftar Hadir Kegiatan", "Pengisian daftar hadir untuk kegiatan ini sudah ditutup oleh penyelenggara.");
+        return;
+      }
+      let sent = null;
+      try { sent = JSON.parse(localStorage.getItem(sentKey) || "null"); } catch (e) { sent = null; }
+      if (sent) { showDone(sent.nama); return; }
+      form.classList.remove("hidden");
+      setTimeout(() => {
+        if (pvPad) pvPad.destroy();
+        pvPad = new window.SignaturePad($("#pvCanvas"));
+        pvPad.onChange = () => $("#pvPlaceholder").classList.toggle("hidden", !pvPad.isEmpty);
+      }, 30);
+    }).catch((e) => {
+      if (e.code === "TIDAK_ADA") stop("Kegiatan tidak ditemukan", "Link ini tidak terhubung ke kegiatan mana pun. Periksa kembali link dari penyelenggara.");
+      else stop("Belum dapat memuat kegiatan", e.message + " Muat ulang halaman ini untuk mencoba lagi.");
     });
-
-    const canvas = $("#pvCanvas");
-    setTimeout(() => {
-      pvPad = new window.SignaturePad(canvas);
-    }, 30);
 
     $("#pvClear").addEventListener("click", () => {
-      if (pvPad) { pvPad.clear(); $("#pvPlaceholder").classList.remove("hidden"); }
+      if (pvPad) pvPad.clear();
     });
 
-    $("#pvForm").addEventListener("submit", (ev) => {
+    $("#pvAgain").addEventListener("click", () => {
+      try { localStorage.removeItem(sentKey); } catch (e) { /* abaikan */ }
+      form.reset();
+      form.querySelectorAll("input, button").forEach((i) => { i.disabled = false; });
+      showStatus("", "");
+      done.classList.add("hidden");
+      form.classList.remove("hidden");
+      setTimeout(() => {
+        if (pvPad) pvPad.destroy();
+        pvPad = new window.SignaturePad($("#pvCanvas"));
+        pvPad.onChange = () => $("#pvPlaceholder").classList.toggle("hidden", !pvPad.isEmpty);
+        $("#pvPlaceholder").classList.remove("hidden");
+      }, 30);
+      $("#pvNama").focus();
+    });
+
+    form.addEventListener("submit", (ev) => {
       ev.preventDefault();
       const nama = $("#pvNama").value.trim();
-      if (!nama) { showStatus("Nama wajib diisi.", false); return; }
-      if (!pvPad || pvPad.isEmpty) { showStatus("Silakan gambar tanda tangan dulu.", false); return; }
-      const payload = {
+      if (!nama) { showStatus("Nama wajib diisi.", "err"); $("#pvNama").focus(); return; }
+      if (!pvPad || pvPad.isEmpty) { showStatus("Silakan buat tanda tangan di kotak dulu.", "err"); return; }
+      const peserta = {
         nama: nama,
         nip: $("#pvNip").value.trim(),
         jabatan: $("#pvJabatan").value.trim(),
-        instansi: $("#pvInstansi").value.trim(),
-        ttd: pvPad.toDataURL(),
-        ttdTs: Date.now()
+        instansi: $("#pvInstansi").value.trim()
       };
-      showStatus("Mengirim…", false);
-      window.Online.submitSignature(pvRouteId, payload).then(() => {
-        showStatus("✓ Terkirim. Terima kasih, " + nama + "!", true);
-        $("#pvForm").querySelectorAll("input").forEach((i) => i.disabled = true);
-        $("#pvSubmit").disabled = true;
-        $("#pvClear").disabled = true;
-      }).catch(() => {
-        showStatus("Gagal mengirim. Periksa koneksi internet.", false);
+      const controls = form.querySelectorAll("input, button");
+      controls.forEach((i) => { i.disabled = true; });
+      showStatus("Mengirim…", "");
+      window.Online.submit(pvRouteId, peserta, pvPad.toCompactDataURL()).then(() => {
+        try { localStorage.setItem(sentKey, JSON.stringify({ nama: nama, at: Date.now() })); } catch (e) { /* abaikan */ }
+        showStatus("", "");
+        showDone(nama);
+      }).catch((e) => {
+        controls.forEach((i) => { i.disabled = false; });
+        if (e.code === "GANDA") {
+          try { localStorage.setItem(sentKey, JSON.stringify({ nama: nama, at: Date.now() })); } catch (x) { /* abaikan */ }
+          showStatus("Nama Anda sudah tercatat hadir sebelumnya, jadi tidak perlu mengisi lagi.", "ok");
+        } else if (e.code === "DITUTUP") {
+          stop($("#pvTitle").textContent, "Pengisian daftar hadir untuk kegiatan ini sudah ditutup oleh penyelenggara.");
+        } else {
+          showStatus("Gagal mengirim: " + e.message, "err");
+        }
       });
     });
   }
@@ -746,35 +1031,54 @@
     $("#meetingForm").addEventListener("submit", (ev) => { ev.preventDefault(); saveMeeting(); });
     $("#btnResetMeeting").addEventListener("click", saveMeeting);
     $("#btnNewMeeting").addEventListener("click", newMeeting);
+    $("#btnSettings").addEventListener("click", () => openSettings());
+    $("#btnRefresh").addEventListener("click", () => {
+      if (!window.Online.hasAdmin()) { openSettings("Isi Kunci Admin untuk mengambil daftar hadir dari Google Sheet."); return; }
+      refreshFromServer(false);
+    });
     $("#meetingSelect").addEventListener("change", (ev) => {
-      const prev = activeId;
       activeId = ev.target.value;
+      lastSyncAt = null;
       saveState();
       renderAll();
-      if (window.Online && window.Online.available) {
-        if (prev) window.Online.unsubscribe(prev);
-        setupOrganizerOnline();
-      }
+      startPolling();
     });
     $("#fMode").addEventListener("change", updateModeFields);
 
     $("#btnShare").addEventListener("click", openShareModal);
     $("#copyLink").addEventListener("click", copyShareLink);
+    $("#shareWa").addEventListener("click", shareWhatsApp);
+    $("#shareQrDl").addEventListener("click", downloadQR);
     $("#shareClose").addEventListener("click", closeShareModal);
     $("#shareModal").addEventListener("click", (ev) => {
       if (ev.target.id === "shareModal") closeShareModal();
     });
+
+    $("#setSave").addEventListener("click", saveSettings);
+    $("#setKeyShow").addEventListener("click", toggleKeyVisibility);
+    $("#setClose").addEventListener("click", closeSettings);
+    $("#setKey").addEventListener("keydown", (ev) => { if (ev.key === "Enter") { ev.preventDefault(); saveSettings(); } });
+    $("#settingsModal").addEventListener("click", (ev) => {
+      if (ev.target.id === "settingsModal") closeSettings();
+    });
+
     $("#pesertaForm").addEventListener("submit", addPeserta);
 
     $("#sigSave").addEventListener("click", saveSignatureFromModal);
-    $("#sigClear").addEventListener("click", () => { if (sigPad) { sigPad.clear(); $("#sigPlaceholder").classList.remove("hidden"); } });
+    $("#sigClear").addEventListener("click", () => { if (sigPad) sigPad.clear(); });
     $("#sigCancel").addEventListener("click", closeSignature);
     $("#sigClose").addEventListener("click", closeSignature);
     $("#signatureModal").addEventListener("click", (ev) => {
       if (ev.target.id === "signatureModal") closeSignature();
     });
     document.addEventListener("keydown", (ev) => {
-      if (ev.key === "Escape" && !$("#signatureModal").classList.contains("hidden")) closeSignature();
+      if (ev.key !== "Escape") return;
+      if (!$("#signatureModal").classList.contains("hidden")) closeSignature();
+      else if (!$("#shareModal").classList.contains("hidden")) closeShareModal();
+      else if (!$("#settingsModal").classList.contains("hidden")) closeSettings();
+    });
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden && pollTimer) refreshFromServer(true);
     });
 
     $("#btnExportJSON").addEventListener("click", exportJSON);
@@ -788,8 +1092,7 @@
   /* ---------- Init ---------- */
   function init() {
     loadState();
-    ensureMeeting();
-    const okOnline = window.Online ? window.Online.init() : false;
+    window.Online.init();
     const routeId = getRouteMeetingId();
 
     if (routeId && !meetings.some((m) => m.id === routeId)) {
@@ -797,9 +1100,13 @@
       return;
     }
 
+    ensureMeeting();
     bind();
     renderAll();
-    if (okOnline) setupOrganizerOnline();
+    updateSyncChipIdle();
+    if (window.Online.hasAdmin()) {
+      syncMeetingsFromServer().then(startPolling).catch(() => startPolling());
+    }
   }
 
   if (document.readyState === "loading") {
