@@ -1095,7 +1095,9 @@
     window.Online.init();
     const routeId = getRouteMeetingId();
 
-    if (routeId && !meetings.some((m) => m.id === routeId)) {
+    // Link peserta (?m=...) selalu membuka halaman isian peserta, juga di
+    // perangkat penyelenggara (misalnya HP yang dipinjamkan di meja registrasi).
+    if (routeId) {
       setupParticipantMode(routeId);
       return;
     }
