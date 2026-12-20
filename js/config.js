@@ -7,5 +7,5 @@
  * diisi di perangkat penyelenggara (menu Pengaturan), bukan di berkas ini.
  */
 window.APP_CONFIG = {
-  SERVER_URL: ""
+  SERVER_URL: "https://script.google.com/macros/s/DEMO/exec"
 };
