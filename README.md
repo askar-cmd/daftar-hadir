@@ -41,6 +41,11 @@ Aplikasi online: `https://askar-cmd.github.io/daftar-hadir/`
   perangkatnya.
 - 📤 **Ekspor**: PDF berkop resmi (dengan tanda tangan), **Word (.docx)** dengan isi dan tata letak
   yang sama dan bisa diedit, Excel, CSV, JSON, ZIP tanda tangan, dan cadangan penuh.
+- 🗒️ **Notulen rapat**: notulis mengisi pembukaan, rangkaian acara, pembahasan per topik, keputusan
+  dengan penanggung jawab (PIC) dan target selesai, serta penutup. Bisa diisi di aplikasi penyelenggara
+  atau dari HP notulis lewat link tanda tangan Notulis; tersimpan otomatis di lembar `Notulen`.
+  Dicetak ke Word dan PDF dengan format Notulen Rapat Dinas (kop, Arial 12, tabel keputusan,
+  pengesahan Pimpinan Rapat dan Notulis).
 - 👥 **Sampai 2.000 peserta per kegiatan**: lihat bagian Kapasitas di bawah.
 
 ---
@@ -69,6 +74,7 @@ daftar-hadir/
 │   ├── online.js           # Penghubung ke server
 │   ├── signature.js        # Kanvas tanda tangan (sentuh, stylus, tetikus)
 │   ├── logos.js            # Logo untuk kop PDF
+│   ├── notulen.js          # Isian notulen dan cetak notulen (Word/PDF)
 │   └── app.js              # Logika utama & ekspor
 ├── server/
 │   ├── Code.gs             # Skrip server (Google Apps Script)
@@ -81,7 +87,7 @@ daftar-hadir/
 
 ## 🛠️ Catatan Teknis
 
-- **Data**: lembar `Kegiatan`, `Peserta`, `Penandatangan`, `Basis Peserta`, dan `Instansi dan Bagian` di spreadsheet
+- **Data**: lembar `Kegiatan`, `Peserta`, `Penandatangan`, `Basis Peserta`, `Instansi dan Bagian`, dan `Notulen` di spreadsheet
   *Daftar Hadir Kegiatan (Data Aplikasi)*; tanda tangan di folder
   *Daftar Hadir Kegiatan - Tanda Tangan*, satu subfolder per kegiatan.
 - **Keamanan**: peserta hanya bisa membaca judul dan jadwal kegiatan serta mengirim

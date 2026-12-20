@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#0b3d91">
   <title>Daftar Hadir Rapat &amp; Kegiatan</title>
   <!-- ?v=… memaksa browser memuat versi terbaru setelah aplikasi diperbarui; naikkan angkanya setiap rilis -->
-  <link rel="stylesheet" href="css/style.css?v=20261220b">
+  <link rel="stylesheet" href="css/style.css?v=20261221">
 </head>
 <body>
 
@@ -102,6 +102,15 @@
         <p id="pvDoneName"></p>
         <p class="pv-done-sub">Halaman ini boleh ditutup.</p>
         <button type="button" id="pvAgain" class="btn btn-ghost btn-sm">Isi untuk peserta lain di perangkat ini</button>
+      </div>
+      <div id="pvNotulen" class="pv-notulen hidden">
+        <h3>Notulen Rapat</h3>
+        <p class="nt-pengantar">Isi hasil rapat, keputusan, penanggung jawab (PIC), dan target selesai. Isian tersimpan otomatis ke penyelenggara; penyelenggara yang mencetak notulennya.</p>
+        <div id="pvNtEditor" class="nt-editor"></div>
+        <div class="nt-aksi">
+          <button type="button" class="btn btn-primary" id="pvNtSimpan">💾 Simpan Notulen</button>
+          <span class="nt-status" id="pvNtStatus"></span>
+        </div>
       </div>
     </section>
 
@@ -296,10 +305,28 @@
       </div>
     </section>
 
-    <!-- ============ 3. Ekspor & Cadangan ============ -->
+    <!-- ============ 3. Notulen Rapat ============ -->
+    <section class="card" id="notulenCard">
+      <div class="card-head">
+        <h2>3. Notulen Rapat</h2>
+        <div class="head-actions">
+          <span class="chip" id="ntStatus">Belum ada notulen</span>
+        </div>
+      </div>
+      <p class="nt-pengantar">Diisi notulis: hasil rapat, keputusan, penanggung jawab (PIC), dan target selesai. Hari, tanggal, waktu, tempat, agenda, pimpinan, notulis, dan tanda tangan pengesahan diambil langsung dari daftar hadir. Notulis bisa mengisi dari HP-nya lewat <strong>Link Notulensi</strong>. Isian tersimpan otomatis.</p>
+      <div id="ntEditor" class="nt-editor"></div>
+      <div class="nt-aksi">
+        <button type="button" class="btn btn-primary" id="btnSimpanNotulen">💾 Simpan Notulen</button>
+        <button type="button" class="btn btn-ghost" id="btnNotulenWord">📝 Notulen Word (.docx)</button>
+        <button type="button" class="btn btn-ghost" id="btnNotulenPDF">📄 Notulen PDF</button>
+        <button type="button" class="btn btn-ghost" id="btnLinkNotulen">🔗 Salin Link Notulensi</button>
+      </div>
+    </section>
+
+    <!-- ============ 4. Ekspor & Cadangan ============ -->
     <section class="card">
       <div class="card-head">
-        <h2>3. Ekspor &amp; Cadangan</h2>
+        <h2>4. Ekspor &amp; Cadangan</h2>
       </div>
 
       <div class="export-grid">
@@ -379,6 +406,17 @@
             <div class="official-actions">
               <button type="button" class="btn btn-ghost btn-sm" data-copy-peran="notulis">Salin Link</button>
               <button type="button" class="btn btn-wa btn-sm" data-wa-peran="notulis">WhatsApp</button>
+            </div>
+          </div>
+        </div>
+        <div class="share-official">
+          <h4>Link notulensi</h4>
+          <p class="share-note">Notulis mengisi hasil rapat, keputusan, PIC, dan target selesai dari link ini.</p>
+          <div class="official-row" id="offNotulen">
+            <div class="official-label"><b>Notulen</b> <span id="offNotulenNama"></span></div>
+            <div class="official-actions">
+              <button type="button" class="btn btn-ghost btn-sm" id="copyNotulen">Salin Link</button>
+              <button type="button" class="btn btn-wa btn-sm" id="waNotulen">WhatsApp</button>
             </div>
           </div>
         </div>
@@ -530,15 +568,16 @@
   </div>
 
   <!-- Libraries -->
-  <script src="js/logos.js?v=20261220b"></script>
+  <script src="js/logos.js?v=20261221"></script>
   <script src="lib/jszip.min.js"></script>
   <script src="lib/xlsx.full.min.js"></script>
   <script src="lib/jspdf.umd.min.js"></script>
   <script src="lib/jspdf.plugin.autotable.min.js"></script>
   <script src="lib/qrcode.js"></script>
-  <script src="js/config.js?v=20261220b"></script>
-  <script src="js/online.js?v=20261220b"></script>
-  <script src="js/signature.js?v=20261220b"></script>
-  <script src="js/app.js?v=20261220b"></script>
+  <script src="js/config.js?v=20261221"></script>
+  <script src="js/online.js?v=20261221"></script>
+  <script src="js/signature.js?v=20261221"></script>
+  <script src="js/notulen.js?v=20261221"></script>
+  <script src="js/app.js?v=20261221"></script>
 </body>
 </html>

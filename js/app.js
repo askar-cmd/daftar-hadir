@@ -916,6 +916,150 @@
     syncFormFromMeeting();
     renderTable();
     renderPengesahan();
+    renderNotulen();
+  }
+
+  /* ---------- Notulen rapat (penyelenggara) ---------- */
+  let ntEditor = null, ntTimer = null, ntSimpanTimer = null, ntJalan = null;
+  function infoRapat(m) {
+    return { pimpinan: m.pimpinan, waktuMulai: m.waktuMulai, waktuSelesai: m.waktuSelesai, zonaWaktu: m.zonaWaktu };
+  }
+  function saranPIC() {
+    const m = currentMeeting();
+    const nama = [];
+    const tambah = (x) => { x = String(x || "").trim(); if (x && nama.indexOf(x) < 0) nama.push(x); };
+    if (m) { tambah(m.pimpinan); tambah(m.notulis); m.peserta.forEach((p) => tambah(p.nama)); }
+    pejabat.forEach((x) => tambah(x.nama));
+    return nama;
+  }
+  function renderNotulen() {
+    const m = currentMeeting();
+    if (!m || !$("#ntEditor")) return;
+    if (!ntEditor) ntEditor = window.Notulen.pasangEditor($("#ntEditor"), { ubah: onNotulenUbah, saranPIC: saranPIC });
+    if (ntEditor.sedangDiketik()) return;
+    // pembuka/penutup otomatis mengikuti data kegiatan terbaru (pimpinan, jam)
+    if (m.notulen) m.notulen = window.Notulen.selaraskan(m.notulen, infoRapat(m));
+    ntEditor.setIsi(m.notulen || window.Notulen.baru(infoRapat(m)));
+    updateNtStatus();
+  }
+  function jamKini() { const d = new Date(); return pad2(d.getHours()) + "." + pad2(d.getMinutes()); }
+  function updateNtStatus(teks, jenis) {
+    const el = $("#ntStatus");
+    if (!el) return;
+    const m = currentMeeting();
+    if (!teks) {
+      if (!m.notulen && !m.notulenTs) { teks = "Belum ada notulen"; jenis = ""; }
+      else if (m.notulenUbah) {
+        teks = window.Online.hasAdmin() ? "Belum tersimpan ke Google Sheet" : "Tersimpan di perangkat ini";
+        jenis = window.Online.hasAdmin() ? "warn" : "";
+      } else { teks = "Tersimpan di Google Sheet" + (m.notulenOleh === "Notulis" ? " · diisi Notulis" : ""); jenis = "ok"; }
+    }
+    el.textContent = teks;
+    el.className = "chip " + (jenis || "");
+  }
+  function onNotulenUbah(n) {
+    const m = currentMeeting();
+    m.notulen = n;
+    m.notulenUbah = true;
+    clearTimeout(ntTimer);
+    ntTimer = setTimeout(saveState, 600);
+    updateNtStatus();
+    if (window.Online.hasAdmin()) {
+      clearTimeout(ntSimpanTimer);
+      ntSimpanTimer = setTimeout(() => simpanNotulenServer(true), 3000);
+    }
+  }
+  /** Kirim notulen ke Google Sheet. Bila notulis sudah mengubahnya lebih dulu, Bapak memilih versi mana yang dipakai. */
+  function simpanNotulenServer(diam) {
+    const m = currentMeeting();
+    clearTimeout(ntSimpanTimer);
+    if (ntEditor && m.notulen) { m.notulen = ntEditor.isi(); }
+    if (!window.Online.hasAdmin()) {
+      saveState();
+      if (!diam) showToast("Notulen tersimpan di perangkat ini. Isi Kunci Admin untuk menyimpannya ke Google Sheet.");
+      return Promise.resolve();
+    }
+    if (!m.notulen) m.notulen = ntEditor ? ntEditor.isi() : window.Notulen.baru(infoRapat(m));
+    if (ntJalan) return ntJalan.then(() => simpanNotulenServer(diam));
+    const kirim = m.notulen;
+    updateNtStatus("Menyimpan…", "");
+    const awal = m.serverSaved ? Promise.resolve() : pushMeeting(m);
+    const janji = awal.then(() => window.Online.saveNotulen(m.id, kirim, m.notulenTs || null)).then((r) => {
+      m.notulenTs = r.ts;
+      m.notulenOleh = "Penyelenggara";
+      if (m.notulen === kirim) m.notulenUbah = false;
+      saveState();
+      if (currentMeeting() === m) updateNtStatus("Tersimpan di Google Sheet " + jamKini(), "ok");
+      if (!diam) showToast("Notulen tersimpan.", "ok");
+    }).catch((e) => {
+      if (e && e.code === "KONFLIK" && e.data && e.data.notulen) {
+        const srv = e.data.notulen;
+        const pakai = window.confirm("Notulen kegiatan ini baru saja diubah" + (srv.oleh === "Notulis" ? " oleh Notulis" : " di perangkat lain") +
+          ".\n\nOK: pakai versi terbaru itu.\nBatal: timpa dengan isian di layar ini.");
+        m.notulenTs = srv.ts;
+        if (pakai) {
+          m.notulen = window.Notulen.normal(srv.isi || {});
+          m.notulenOleh = srv.oleh;
+          m.notulenUbah = false;
+          saveState();
+          if (currentMeeting() === m && ntEditor) ntEditor.setIsi(m.notulen);
+          updateNtStatus();
+          return;
+        }
+        ntJalan = null;
+        m.notulenUbah = true;
+        return simpanNotulenServer(diam);
+      }
+      updateNtStatus("Gagal menyimpan ke Google Sheet", "err");
+      if (!diam) showToast("Gagal menyimpan notulen: " + e.message + " Isian tetap tersimpan di perangkat ini.", "err");
+    }).finally(() => { if (ntJalan === janji) ntJalan = null; });
+    ntJalan = janji;
+    return janji;
+  }
+  /** Terima notulen terbaru dari server (mis. diisi Notulis) bila di layar ini tidak sedang diubah. */
+  function mergeNotulen(m, n) {
+    if (!n || m.notulenUbah) return false;
+    if (currentMeeting() === m && ntEditor && ntEditor.sedangDiketik()) return false;
+    m.notulen = window.Notulen.normal(n.isi || {});
+    m.notulenTs = n.ts;
+    m.notulenOleh = n.oleh;
+    if (currentMeeting() === m && ntEditor) { ntEditor.setIsi(m.notulen); updateNtStatus(); }
+    return true;
+  }
+  function namaNotulen(m, ext) {
+    const kata = String(m.judul || "Rapat").replace(/[\\/:*?"<>|]+/g, " ").split(/\s+/).filter(Boolean).slice(0, 6).join(" ");
+    const d = new Date((m.tanggal || toISO(new Date())) + "T00:00:00");
+    const tgl = isNaN(d) ? "" : " " + d.getDate() + " " + NAMA_BULAN[d.getMonth()] + " " + d.getFullYear();
+    return "Notulen " + kata + tgl + ext;
+  }
+  function siapkanNotulenEkspor(m) {
+    if (ntEditor && m.notulen && !ntEditor.sedangDiketik()) m.notulen = ntEditor.isi();
+    const salin = Object.assign({}, m, { notulen: m.notulen || window.Notulen.baru(infoRapat(m)) });
+    const ttd = (data) => (data ? imageSize(data).then((size) => ({ data: data, size: size })) : Promise.resolve(null));
+    return tungguSegar().then(() => Promise.all([loadPdfAssets(), ttd(m.ttdPimpinan), ttd(m.ttdNotulis)]))
+      .then(([assets, a, b]) => {
+        const kop = assets.kop ? imageSize(assets.kop) : Promise.resolve(null);
+        return kop.then((sz) => [salin, Object.assign({}, assets, { kopW: sz ? sz.w : 1654, kopH: sz ? sz.h : 389 }), { pimpinan: a, notulis: b }]);
+      });
+  }
+  function eksporNotulenWord() {
+    const m = currentMeeting();
+    showToast("Menyiapkan notulen Word…");
+    Promise.all([loadDocxLib(), siapkanNotulenEkspor(m)]).then(([D, [salin, assets, ttd]]) =>
+      D.Packer.toBlob(window.Notulen.buatWord(D, salin, assets, ttd))
+    ).then((blob) => {
+      download(namaNotulen(m, ".docx"), blob);
+      showToast("Notulen Word diekspor.", "ok");
+    }).catch((e) => { console.error(e); showToast("Gagal membuat notulen Word: " + e.message, "err"); });
+  }
+  function eksporNotulenPDF() {
+    const m = currentMeeting();
+    if (typeof window.jspdf === "undefined") { showToast("Library PDF belum termuat.", "err"); return; }
+    showToast("Menyiapkan notulen PDF…");
+    siapkanNotulenEkspor(m).then(([salin, assets, ttd]) => {
+      window.Notulen.buatPDF(window.jspdf.jsPDF, salin, assets, ttd).save(namaNotulen(m, ".pdf"));
+      showToast("Notulen PDF diekspor.", "ok");
+    }).catch((e) => { console.error(e); showToast("Gagal membuat notulen PDF: " + e.message, "err"); });
   }
 
   /* ---------- Aksi Kegiatan ---------- */
@@ -923,6 +1067,7 @@
     readFormIntoMeeting();
     saveState();
     renderMeetingSelect();
+    renderNotulen(); // kalimat pembuka/penutup otomatis ikut data kegiatan terbaru
     const m = currentMeeting();
     if (!window.Online.hasAdmin()) {
       showToast("Data kegiatan disimpan di perangkat ini.", "ok");
@@ -1876,10 +2021,12 @@
       const known = m.peserta.filter((p) => p.synced && p.ttd && p.ttdTs).map((p) => p.id + "@" + p.ttdTs);
       if (m.ttdPimpinan && m.ttdPimpinanTs) known.push("pimpinan@" + m.ttdPimpinanTs);
       if (m.ttdNotulis && m.ttdNotulisTs) known.push("notulis@" + m.ttdNotulisTs);
+      if (m.notulenTs) known.push("notulen@" + m.notulenTs);
       return window.Online.listPeserta(m.id, known).then((res) => {
         if (currentMeeting() !== m) return;
         mergeServerPeserta(m, res.peserta || []);
         mergePengesahan(m, res.pengesahan);
+        mergeNotulen(m, res.notulen);
         saveState();
         renderTable();
         renderPengesahan();
@@ -2050,6 +2197,23 @@
       window.prompt("Salin link berikut:", text);
     }
   }
+  /** Link notulensi: notulis membuka halaman isian notulen tanpa perlu tanda tangan. */
+  function notulenUrl(m) {
+    return participantUrl(m) + "&notulen=1&k=" + encodeURIComponent(m.tokenNotulis || "");
+  }
+  function notulenInvite(m) {
+    return "Mohon isi notulen " + (m.judul || "rapat") + (m.tanggal ? " (" + fmtLongDate(m.tanggal) + ")" : "") +
+      " melalui link berikut:\n" + notulenUrl(m);
+  }
+  /** Salin link notulensi; kegiatan disimpan ke Google Sheet dulu bila belum. */
+  function salinLinkNotulen() {
+    const m = currentMeeting();
+    if (!window.Online.available) { showToast("Server Google Sheet belum dipasang, jadi link notulensi belum bisa dibuat.", "err"); return; }
+    if (!window.Online.getAdminKey()) { openSettings("Isi Kunci Admin dulu supaya link notulensi bisa dibuat."); return; }
+    const siap = m.serverSaved && m.tokenNotulis ? Promise.resolve() : (readFormIntoMeeting(), pushMeeting(m));
+    siap.then(() => copyText(notulenUrl(m), "Link notulensi disalin. Kirim kepada notulis."))
+      .catch((e) => showToast("Gagal membuat link notulensi: " + e.message, "err"));
+  }
   function officialInvite(m, peran) {
     return "Mohon tanda tangan sebagai " + PERAN_LABEL[peran] + " pada daftar hadir " + (m.judul || "kegiatan") +
       (m.tanggal ? " (" + fmtLongDate(m.tanggal) + ")" : "") + " melalui link berikut:\n" + officialUrl(m, peran);
@@ -2094,6 +2258,9 @@
         $("#off" + K + "Nama").textContent = m[peran] ? ": " + m[peran] : ": belum dipilih di Data Kegiatan";
         $("#off" + K).querySelectorAll("button").forEach((b) => { b.disabled = !ada; });
       });
+      // link notulensi selalu ada sejak kegiatan dibuat
+      $("#offNotulen").querySelectorAll("button").forEach((b) => { b.disabled = !m.tokenNotulis; });
+      $("#offNotulenNama").textContent = m.notulis ? ": untuk " + m.notulis : ": untuk notulis rapat";
       $("#shareWait").classList.add("hidden");
       $("#shareReady").classList.remove("hidden");
       startPolling();
@@ -2137,10 +2304,72 @@
   let pvPad = null;
   let pvRouteId = null;
 
+  /** Notulis mengisi notulen dari link tanda tangannya; tersimpan otomatis ke Google Sheet penyelenggara. */
+  function mulaiNotulenNotulis(id, token, info, pt) {
+    const panel = $("#pvNotulen");
+    panel.classList.remove("hidden");
+    const st = (t, k) => { const e = $("#pvNtStatus"); e.textContent = t; e.className = "nt-status " + (k || ""); };
+    const kunciDraf = "dh_notulen_draf_" + id;
+    let versi = null, isi = null, kotor = false, timer = null, jalan = null, siap = false;
+    const simpanDraf = () => { try { localStorage.setItem(kunciDraf, JSON.stringify({ versi: versi, isi: isi })); } catch (e) { /* abaikan */ } };
+    const buangDraf = () => { try { localStorage.removeItem(kunciDraf); } catch (e) { /* abaikan */ } };
+    const jadwal = (ms) => { clearTimeout(timer); timer = setTimeout(simpan, ms == null ? 3000 : ms); };
+    const ed = window.Notulen.pasangEditor($("#pvNtEditor"), {
+      ubah: (n) => { if (!siap) return; isi = n; kotor = true; simpanDraf(); st("Belum tersimpan…"); jadwal(); }
+    });
+    function simpan() {
+      clearTimeout(timer);
+      if (!siap) return Promise.resolve();
+      if (jalan) { jadwal(1500); return jalan; }
+      if (!kotor) { st("Tersimpan", "ok"); return Promise.resolve(); }
+      const kirim = isi;
+      st("Menyimpan…");
+      jalan = window.Online.saveNotulen(id, kirim, versi, token).then((r) => {
+        versi = r.ts;
+        if (isi === kirim) { kotor = false; buangDraf(); st("Tersimpan " + jamKini(), "ok"); }
+        else { simpanDraf(); jadwal(); }
+      }).catch((e) => {
+        if (e && e.code === "KONFLIK" && e.data && e.data.notulen) {
+          const srv = e.data.notulen;
+          versi = srv.ts;
+          const pakai = window.confirm("Notulen ini baru saja diubah oleh penyelenggara.\n\nOK: pakai versi terbaru itu.\nBatal: timpa dengan isian Anda.");
+          if (pakai) { isi = window.Notulen.normal(srv.isi || {}); kotor = false; buangDraf(); ed.setIsi(isi); st("Memakai versi terbaru dari penyelenggara.", "ok"); }
+          else { simpanDraf(); jadwal(100); }
+          return;
+        }
+        st("Gagal menyimpan: " + e.message + " Isian tetap tersimpan di HP ini; tekan Simpan Notulen untuk mencoba lagi.", "err");
+      }).finally(() => { jalan = null; });
+      return jalan;
+    }
+    st("Memuat notulen…");
+    window.Online.getNotulen(id, token).then((res) => {
+      const srv = res.notulen;
+      versi = srv ? srv.ts : null;
+      let draf = null;
+      try { draf = JSON.parse(localStorage.getItem(kunciDraf) || "null"); } catch (e) { draf = null; }
+      const infoR = { pimpinan: pt.pimpinan, waktuMulai: info.waktuMulai, waktuSelesai: info.waktuSelesai, zonaWaktu: info.zonaWaktu };
+      if (draf && draf.isi && draf.versi === versi) {
+        isi = window.Notulen.normal(draf.isi); kotor = true;
+      } else {
+        isi = srv && srv.isi ? window.Notulen.selaraskan(srv.isi, infoR) : window.Notulen.baru(infoR);
+      }
+      ed.setIsi(isi);
+      siap = true;
+      if (kotor) { st("Ada isian yang belum tersimpan, sedang dikirim…"); jadwal(300); }
+      else st(srv ? "Tersimpan · terakhir diubah " + String(srv.diubah || "").slice(0, 16) : "Belum ada notulen. Silakan mulai mengisi.", srv ? "ok" : "");
+    }).catch((e) => st("Gagal memuat notulen: " + e.message + " Muat ulang halaman ini.", "err"));
+    $("#pvNtSimpan").addEventListener("click", () => {
+      if (!siap) return;
+      isi = ed.isi(); kotor = true; simpan();
+    });
+    window.addEventListener("beforeunload", (ev) => { if (kotor) { simpanDraf(); ev.preventDefault(); ev.returnValue = ""; } });
+  }
+
   function setupParticipantMode(routeId) {
     pvRouteId = routeId;
     const qs = new URLSearchParams(location.search);
-    const peran = qs.get("peran") === "pimpinan" || qs.get("peran") === "notulis" ? qs.get("peran") : null;
+    const modeNotulen = qs.get("notulen") === "1";
+    const peran = modeNotulen ? "notulis" : (qs.get("peran") === "pimpinan" || qs.get("peran") === "notulis" ? qs.get("peran") : null);
     const token = qs.get("k") || "";
     document.querySelectorAll("main > section").forEach((s) => {
       s.classList.toggle("hidden", s.id !== "participantView");
@@ -2148,7 +2377,8 @@
     const sw = document.querySelector(".meeting-switch");
     if (sw) sw.style.display = "none";
     const fn = document.querySelector(".footer-note");
-    if (fn) fn.textContent = "Data Anda dikirim ke penyelenggara kegiatan dan hanya dipakai untuk daftar hadir.";
+    if (fn) fn.textContent = modeNotulen ? "Notulen tersimpan di Google Sheet milik penyelenggara kegiatan."
+      : "Data Anda dikirim ke penyelenggara kegiatan dan hanya dipakai untuk daftar hadir.";
     $("#participantView").classList.remove("hidden");
 
     const form = $("#pvForm");
@@ -2180,7 +2410,9 @@
       done.classList.remove("hidden");
     };
 
-    if (peran) {
+    if (modeNotulen) {
+      document.title = "Notulen Rapat";
+    } else if (peran) {
       $("#pvFields").classList.add("hidden");
       $("#pvRole").classList.remove("hidden");
       $("#pvRoleLabel").textContent = "Tanda tangan sebagai " + PERAN_LABEL[peran];
@@ -2207,10 +2439,18 @@
       bolehTambahRef = res.bolehTambahReferensi !== false;
       renderPilih($("#pvInstansiSel"), "");
       renderPilih($("#pvBagianSel"), "");
+      if (modeNotulen) {
+        // link notulensi: hanya isian notulen, tanpa tanda tangan
+        if (!pt) { stop(info.judul || "Notulen Rapat", "Link notulensi ini tidak berlaku. Mintalah link terbaru dari penyelenggara."); return; }
+        $("#pvNotulen h3").textContent = "Notulen Rapat" + (pt.nama ? " · Notulis: " + pt.nama : "");
+        mulaiNotulenNotulis(routeId, token, info, pt);
+        return;
+      }
       if (peran) {
         if (!pt || !pt.nama) { stop(info.judul || "Daftar Hadir Kegiatan", "Nama " + PERAN_LABEL[peran] + " belum diisi penyelenggara."); return; }
         $("#pvRoleName").textContent = pt.nama;
         $("#pvRoleNip").textContent = pt.nip ? "NIP. " + pt.nip : "";
+        if (peran === "notulis") mulaiNotulenNotulis(routeId, token, info, pt);
         if (pt.sudah) { form.classList.add("hidden"); $("#pvDoneName").textContent = pt.nama; $("#pvDone h3").textContent = "Tanda tangan Anda sudah tersimpan"; done.classList.remove("hidden"); return; }
         form.classList.remove("hidden");
         setTimeout(() => {
@@ -2415,6 +2655,11 @@
     document.querySelectorAll("[data-wa-peran]").forEach((b) => b.addEventListener("click", () => {
       window.open("https://wa.me/?text=" + encodeURIComponent(officialInvite(currentMeeting(), b.dataset.waPeran)), "_blank", "noopener");
     }));
+    $("#copyNotulen").addEventListener("click", () => copyText(notulenUrl(currentMeeting()), "Link notulensi disalin."));
+    $("#waNotulen").addEventListener("click", () => {
+      window.open("https://wa.me/?text=" + encodeURIComponent(notulenInvite(currentMeeting())), "_blank", "noopener");
+    });
+    $("#btnLinkNotulen").addEventListener("click", salinLinkNotulen);
 
     $("#sigSave").addEventListener("click", saveSignatureFromModal);
     $("#sigClear").addEventListener("click", () => { if (sigPad) sigPad.clear(); });
@@ -2439,6 +2684,17 @@
     $("#btnExportExcel").addEventListener("click", exportExcel);
     $("#btnExportPDF").addEventListener("click", exportPDF);
     $("#btnExportWord").addEventListener("click", exportWord);
+    $("#btnSimpanNotulen").addEventListener("click", () => {
+      const m = currentMeeting();
+      if (!m.notulen && ntEditor) { m.notulen = ntEditor.isi(); m.notulenUbah = true; }
+      simpanNotulenServer(false);
+    });
+    $("#btnNotulenWord").addEventListener("click", eksporNotulenWord);
+    $("#btnNotulenPDF").addEventListener("click", eksporNotulenPDF);
+    window.addEventListener("beforeunload", (ev) => {
+      const m = currentMeeting();
+      if (m && m.notulenUbah && window.Online.hasAdmin()) { saveState(); simpanNotulenServer(true); ev.preventDefault(); ev.returnValue = ""; }
+    });
     $("#btnExportZip").addEventListener("click", exportZip);
     $("#btnBackup").addEventListener("click", backupAll);
   }

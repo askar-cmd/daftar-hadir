@@ -292,3 +292,39 @@ body {
 .pv-consent { font-size: 12.5px; color: var(--muted); line-height: 1.45; margin: 10px 0 0; }
 .cari-row select.jenis-no { flex: none; width: 112px; padding: 10px 8px; border: 1px solid var(--line); border-radius: 10px; font-size: 15px; font-family: inherit; background: #fff; color: var(--ink); }
 .meeting-switch .btn { height: 36px; display: inline-flex; align-items: center; }
+
+/* Notulen rapat */
+.nt-pengantar { font-size: 13.5px; color: var(--muted); line-height: 1.5; margin: 0 0 12px; }
+.nt-editor { display: flex; flex-direction: column; gap: 14px; }
+.nt-blok { display: flex; flex-direction: column; gap: 6px; }
+.nt-label { font-weight: 700; font-size: 14.5px; color: var(--primary); }
+.nt-hint { font-size: 12.5px; color: var(--muted); line-height: 1.4; }
+.nt-editor textarea, .nt-editor input[type="text"], .nt-editor input[type="date"] {
+  width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; font-size: 15px;
+  font-family: inherit; color: var(--ink); background: #fff; resize: vertical; min-width: 0; box-sizing: border-box;
+}
+.nt-editor textarea:focus, .nt-editor input:focus { outline: none; border-color: var(--primary); box-shadow: 0 0 0 3px rgba(11,61,145,.12); }
+.nt-topik-daftar, .nt-kep-daftar { display: flex; flex-direction: column; gap: 10px; }
+.nt-topik, .nt-kep { border: 1px solid var(--line); border-radius: 12px; padding: 10px; background: #f8fbfb; display: flex; flex-direction: column; gap: 8px; }
+.nt-topik-head { display: flex; gap: 8px; align-items: center; }
+.nt-huruf, .nt-no { font-weight: 700; color: var(--primary); min-width: 22px; }
+.nt-kep { display: grid; grid-template-columns: 24px 1fr; column-gap: 8px; row-gap: 8px; }
+.nt-kep > .nt-no { grid-row: 1 / span 2; padding-top: 10px; }
+.nt-kep > textarea, .nt-kep > .nt-kep-meta { grid-column: 2; }
+.nt-blok > .btn { align-self: flex-start; }
+.nt-kep-meta { display: grid; grid-template-columns: 1fr 170px auto; gap: 8px; align-items: end; }
+.nt-kep-meta label { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; font-weight: 600; color: var(--muted); }
+.nt-hapus { flex: none; }
+.nt-aksi { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 14px; }
+.nt-status { font-size: 13px; color: var(--muted); }
+.nt-status.ok { color: #0f7a4a; }
+.nt-status.err { color: #b42318; }
+.chip.ok { background: #e3f4ec; color: #0f7a4a; }
+.chip.warn { background: #fff4e0; color: #8a5a00; }
+.pv-notulen { margin-top: 22px; padding-top: 16px; border-top: 1px solid var(--line); }
+.pv-notulen h3 { margin: 0 0 6px; color: var(--primary); }
+.pv-notulen.hidden { display: none; }
+@media (max-width: 640px) {
+  .nt-kep-meta { grid-template-columns: 1fr 1fr; }
+  .nt-kep-meta .nt-hapus { grid-column: 1 / -1; justify-self: end; }
+}

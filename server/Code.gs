@@ -20,6 +20,7 @@ var SHEET_PESERTA = 'Peserta';
 var SHEET_PEJABAT = 'Penandatangan';
 var SHEET_BASIS = 'Basis Peserta';
 var SHEET_REFERENSI = 'Instansi dan Bagian';
+var SHEET_NOTULEN = 'Notulen';
 
 var KOLOM_KEGIATAN = ['id', 'judul', 'tanggal', 'waktuMulai', 'waktuSelesai', 'mode', 'tempat',
   'pimpinan', 'notulis', 'agenda', 'linkZoom', 'idRapat', 'passcode', 'status', 'dibuat', 'diubah', 'zonaWaktu',
@@ -52,6 +53,13 @@ var JENIS_NOMOR = ['NIP', 'NIDN', 'NIM', 'NIK'];
 var KOLOM_REFERENSI = ['id', 'jenis', 'nama', 'status', 'sumber', 'diubah'];
 var JUDUL_KOLOM_REFERENSI = ['ID', 'Jenis', 'Nama', 'Status', 'Ditambahkan Oleh', 'Diubah'];
 var JENIS_REFERENSI = { instansi: 'Instansi', bagian: 'Bagian' };
+
+/** Notulen rapat: satu baris per kegiatan; isinya JSON yang dipecah ke beberapa kolom (batas sel 50.000 karakter). */
+var POTONGAN_NOTULEN = 6;
+var PANJANG_POTONGAN = 45000;
+var KOLOM_NOTULEN = ['idKegiatan', 'ts', 'diubah', 'oleh', 'd1', 'd2', 'd3', 'd4', 'd5', 'd6'];
+var JUDUL_KOLOM_NOTULEN = ['ID Kegiatan', 'Versi (ms)', 'Diubah', 'Diubah Oleh',
+  'Isi Notulen (JSON) 1', 'Isi 2', 'Isi 3', 'Isi 4', 'Isi 5', 'Isi 6'];
 
 /** Peserta boleh menambah nama Instansi/Bagian baru (keputusan Pak Askar, 20 Des 2026). */
 var PESERTA_BOLEH_TAMBAH_REFERENSI = true;
@@ -99,7 +107,7 @@ function gantiKunciAdmin() {
 /* =================== Pintu masuk aplikasi web =================== */
 
 function doGet() {
-  return balas_({ ok: true, app: 'daftar-hadir', versi: 5 });
+  return balas_({ ok: true, app: 'daftar-hadir', versi: 6 });
 }
 
 function doPost(e) {
@@ -143,7 +151,7 @@ function doPost(e) {
   }
 }
 
-var AKSI_BACA = ['ping', 'info', 'cari', 'listPeserta', 'listMeetings', 'listPejabat', 'listReferensi'];
+var AKSI_BACA = ['ping', 'info', 'cari', 'listPeserta', 'listMeetings', 'listPejabat', 'listReferensi', 'getNotulen'];
 
 /**
  * True bila aksi ini aman dijalankan tanpa kunci (hanya membaca).
@@ -155,13 +163,14 @@ function bacaSaja_(req) {
   if (req.action === 'ping' || req.action === 'listMeetings' || req.action === 'listPeserta') return true;
   try {
     var ss = ambilSpreadsheet_(false);
-    return !!(ss.getSheetByName(SHEET_BASIS) && ss.getSheetByName(SHEET_REFERENSI) && ss.getSheetByName(SHEET_PEJABAT));
+    return !!(ss.getSheetByName(SHEET_BASIS) && ss.getSheetByName(SHEET_REFERENSI) &&
+      ss.getSheetByName(SHEET_PEJABAT) && ss.getSheetByName(SHEET_NOTULEN));
   } catch (e) { return false; }
 }
 
 /** Buat lembar tambahan yang belum ada (dijalankan di dalam kunci). */
 function pastikanLembarTambahan_() {
-  try { sheetBasis_(); sheetReferensi_(); sheetPejabat_(); } catch (e) { /* belum diatur */ }
+  try { sheetBasis_(); sheetReferensi_(); sheetPejabat_(); sheetNotulen_(); } catch (e) { /* belum diatur */ }
 }
 
 function proses_(req) {
@@ -182,6 +191,8 @@ function proses_(req) {
     case 'listReferensi': return aksiDaftarReferensi_();
     case 'saveReferensi': wajibAdmin_(req); return aksiSimpanReferensi_(req);
     case 'deleteReferensi': wajibAdmin_(req); return aksiHapusReferensi_(req);
+    case 'getNotulen': return aksiAmbilNotulen_(req);
+    case 'saveNotulen': return aksiSimpanNotulen_(req);
     default: throw galat_('Aksi tidak dikenal.');
   }
 }
@@ -199,6 +210,8 @@ function aksiInfo_(req) {
       peran: peran, nama: k[peran], nip: k[peran + 'Nip'],
       sudah: !!k['ttd' + kapital_(peran) + 'File']
     };
+    // notulis mengisi notulen; kalimat pembuka memerlukan nama pimpinan rapat
+    if (peran === 'notulis') penandatangan.pimpinan = k.pimpinan || '';
   }
   return {
     ok: true,
@@ -419,7 +432,12 @@ function aksiDaftarPeserta_(req) {
       pengesahan[peran] = item;
     });
   }
-  return { ok: true, peserta: hasil, pengesahan: pengesahan, lagi: lagi };
+  var notulen = null;
+  try {
+    var bn = cariNotulen_(req.id);
+    if (bn && !sudahAda['notulen@' + bn.ts]) notulen = { ts: Number(bn.ts), isi: isiNotulen_(bn), oleh: bn.oleh, diubah: bn.diubah };
+  } catch (e) { /* lembar notulen belum ada */ }
+  return { ok: true, peserta: hasil, pengesahan: pengesahan, lagi: lagi, notulen: notulen };
 }
 
 function aksiHapusPeserta_(req) {
@@ -463,6 +481,91 @@ function aksiTtdPengesahan_(req) {
 }
 
 /* =================== Daftar Pimpinan Rapat & Notulis =================== */
+
+/* =================== Notulen rapat =================== */
+
+function sheetNotulen_() {
+  var ss = ambilSpreadsheet_(false);
+  var sheet = ss.getSheetByName(SHEET_NOTULEN);
+  if (!sheet) siapkanSheet_(sheet = ss.insertSheet(), SHEET_NOTULEN, JUDUL_KOLOM_NOTULEN);
+  return sheet;
+}
+function cariNotulen_(idKegiatan) {
+  var ss = ambilSpreadsheet_(false);
+  var sheet = ss.getSheetByName(SHEET_NOTULEN);
+  if (!sheet) return null;
+  var data = bacaBaris_(sheet, KOLOM_NOTULEN);
+  for (var i = 0; i < data.length; i++) if (data[i].idKegiatan === idKegiatan) return data[i];
+  return null;
+}
+function isiNotulen_(baris) {
+  var json = '';
+  for (var i = 1; i <= POTONGAN_NOTULEN; i++) json += baris['d' + i] || '';
+  try { return JSON.parse(json); } catch (e) { return null; }
+}
+/** Penyelenggara (Kunci Admin) atau Notulis (link tanda tangan Notulis) yang boleh membuka notulen. */
+function aksesNotulen_(req) {
+  var k = cariKegiatan_(req.id);
+  if (!k) throw galat_('Kegiatan tidak ditemukan.', 'TIDAK_ADA');
+  if (isAdmin_(req)) return { k: k, oleh: 'Penyelenggara' };
+  cekTokenPeran_(k, 'notulis', req.k);
+  return { k: k, oleh: 'Notulis' };
+}
+function aksiAmbilNotulen_(req) {
+  aksesNotulen_(req);
+  var b = cariNotulen_(req.id);
+  if (!b) return { ok: true, notulen: null };
+  return { ok: true, notulen: { ts: Number(b.ts), isi: isiNotulen_(b), oleh: b.oleh, diubah: b.diubah } };
+}
+function teksNotulen_(v, maks) {
+  return String(v == null ? '' : v).replace(/\r\n?/g, '\n').slice(0, maks || 20000);
+}
+/** Rapikan isi notulen kiriman supaya bentuk dan panjangnya terkendali. */
+function bersihkanNotulen_(n) {
+  n = n || {};
+  var tanggal = function (v) { v = String(v || ''); return /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : ''; };
+  return {
+    pembukaan: teksNotulen_(n.pembukaan, 10000),
+    acara: teksNotulen_(n.acara, 10000),
+    pembahasan: (Array.isArray(n.pembahasan) ? n.pembahasan : []).slice(0, 40).map(function (x) {
+      x = x || {};
+      return { judul: teksNotulen_(x.judul, 300), isi: teksNotulen_(x.isi, 30000) };
+    }),
+    keputusan: (Array.isArray(n.keputusan) ? n.keputusan : []).slice(0, 200).map(function (x) {
+      x = x || {};
+      return { isi: teksNotulen_(x.isi, 3000), pic: teksNotulen_(x.pic, 300), target: tanggal(x.target) };
+    }),
+    penutup: teksNotulen_(n.penutup, 5000),
+    pembukaanAuto: n.pembukaanAuto === true,
+    penutupAuto: n.penutupAuto === true
+  };
+}
+/**
+ * Simpan notulen. req.versi = versi yang terakhir dimuat pengirim; bila notulen di server sudah
+ * lebih baru (diubah orang lain), simpan ditolak dengan kode KONFLIK beserta isi terbaru.
+ */
+function aksiSimpanNotulen_(req) {
+  var akses = aksesNotulen_(req);
+  var isi = bersihkanNotulen_(req.notulen);
+  var json = JSON.stringify(isi);
+  if (json.length > POTONGAN_NOTULEN * PANJANG_POTONGAN) throw galat_('Notulen terlalu panjang untuk disimpan.');
+  var sheet = sheetNotulen_();
+  var data = bacaBaris_(sheet, KOLOM_NOTULEN);
+  var lama = null;
+  for (var i = 0; i < data.length; i++) if (data[i].idKegiatan === akses.k.id) { lama = data[i]; break; }
+  if (lama && String(req.versi || '') !== String(lama.ts)) {
+    return { ok: false, code: 'KONFLIK', error: 'Notulen sudah diubah di perangkat lain.',
+      notulen: { ts: Number(lama.ts), isi: isiNotulen_(lama), oleh: lama.oleh, diubah: lama.diubah } };
+  }
+  var sekarang = new Date();
+  var ts = sekarang.getTime();
+  if (lama && Number(lama.ts) >= ts) ts = Number(lama.ts) + 1;
+  var obj = { idKegiatan: akses.k.id, ts: String(ts), diubah: Utilities.formatDate(sekarang, ZONA_WAKTU, 'yyyy-MM-dd HH:mm:ss'), oleh: akses.oleh };
+  for (var j = 1; j <= POTONGAN_NOTULEN; j++) obj['d' + j] = json.slice((j - 1) * PANJANG_POTONGAN, j * PANJANG_POTONGAN);
+  if (lama) tulisBaris_(sheet, lama._baris, KOLOM_NOTULEN, obj);
+  else tambahBaris_(sheet, KOLOM_NOTULEN, obj);
+  return { ok: true, ts: ts };
+}
 
 function sheetPejabat_() {
   var ss = ambilSpreadsheet_(false);
