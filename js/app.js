@@ -461,22 +461,27 @@
       return;
     }
     const pageW = 210, margin = 14;
+    const L = window.APP_LOGOS || {};
+
+    // Kop surat: logo BLU (kiri) & logo Poltekkes (kanan)
+    if (L.blu) doc.addImage(L.blu, "PNG", margin, 6, 15, 15);
+    if (L.poltekkes) doc.addImage(L.poltekkes, "PNG", pageW - margin - 46, 7.4, 46, 12.2);
 
     // Header biru
     doc.setFillColor(11, 61, 145);
-    doc.rect(0, 0, pageW, 26, "F");
+    doc.rect(0, 30, pageW, 26, "F");
     doc.setTextColor(255, 255, 255);
     doc.setFont("helvetica", "bold");
     doc.setFontSize(15);
-    doc.text("DAFTAR HADIR KEGIATAN", pageW / 2, 12, { align: "center" });
+    doc.text("DAFTAR HADIR KEGIATAN", pageW / 2, 40, { align: "center" });
     doc.setFontSize(10);
     doc.setFont("helvetica", "normal");
-    doc.text(m.judul || "-", pageW / 2, 19, { align: "center" });
+    doc.text(m.judul || "-", pageW / 2, 47, { align: "center" });
 
     // Info
     doc.setTextColor(28, 39, 51);
     doc.setFontSize(10);
-    let y = 34;
+    let y = 60;
     const info = [
       ["Hari / Tanggal", fmtLongDate(m.tanggal)],
       ["Waktu", waktuLabel(m)],

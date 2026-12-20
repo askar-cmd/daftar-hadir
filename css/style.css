@@ -31,6 +31,8 @@ body {
 .header-inner { max-width: 980px; margin: 0 auto; display: flex; flex-wrap: wrap; gap: 14px; align-items: center; justify-content: space-between; }
 .brand { display: flex; align-items: center; gap: 12px; }
 .brand-badge { width: 44px; height: 44px; border-radius: 12px; background: var(--accent); color: var(--primary-dark); display: grid; place-items: center; font-weight: 800; font-size: 22px; }
+.brand-logo { height: 40px; width: 40px; object-fit: contain; background: #fff; border-radius: 8px; padding: 3px; flex: none; }
+.brand-logo-wide { height: 34px; width: auto; max-width: 180px; object-fit: contain; background: #fff; border-radius: 6px; padding: 3px 8px; flex: none; }
 .brand h1 { font-size: 18px; line-height: 1.2; }
 .tagline { font-size: 12.5px; opacity: .85; }
 .meeting-switch { display: flex; align-items: end; gap: 8px; flex-wrap: wrap; }
