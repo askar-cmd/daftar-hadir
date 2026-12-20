@@ -41,7 +41,7 @@ Aplikasi online: `https://askar-cmd.github.io/daftar-hadir/`
   perangkatnya.
 - 📤 **Ekspor**: PDF berkop resmi (dengan tanda tangan), **Word (.docx)** dengan isi dan tata letak
   yang sama dan bisa diedit, Excel, CSV, JSON, ZIP tanda tangan, dan cadangan penuh.
-- 🗒️ **Notulen rapat**: notulis mengisi pembukaan, rangkaian acara, pembahasan per topik, keputusan
+- 🗒️ **Notulen rapat**: notulis mengisi pembukaan, rangkaian acara, pembahasan per topik (nama pembicara dan komentar/masukannya), keputusan
   dengan penanggung jawab (PIC) dan target selesai, serta penutup. Bisa diisi di aplikasi penyelenggara
   atau dari HP notulis lewat link tanda tangan Notulis; tersimpan otomatis di lembar `Notulen`.
   Dicetak ke Word dan PDF dengan format Notulen Rapat Dinas (kop, Arial 12, tabel keputusan,

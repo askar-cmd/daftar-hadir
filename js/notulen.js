@@ -5,7 +5,9 @@
  * Isi notulen (satu per kegiatan):
  *   pembukaan  : paragraf pembukaan
  *   acara      : rangkaian acara (sambutan, paparan), satu baris satu acara
- *   pembahasan : [{ judul, isi }]  isi = satu baris satu butir; baris berawalan "-" menjadi rincian a, b, c
+ *   pembahasan : [{ judul, pembicara: [{ nama, komentar }], isi }]
+ *                pembicara = siapa menyampaikan apa pada topik itu;
+ *                isi = hasil pembahasan lain, satu baris satu butir; baris berawalan "-" menjadi rincian a, b, c
  *   keputusan  : [{ isi, pic, target (YYYY-MM-DD) }]
  *   penutup    : paragraf penutup
  */
@@ -53,8 +55,9 @@
     return t || "-";
   }
 
+  function topikKosong() { return { judul: "", pembicara: [{ nama: "", komentar: "" }], isi: "" }; }
   function kosong() {
-    return { pembukaan: "", acara: "", pembahasan: [{ judul: "", isi: "" }], keputusan: [{ isi: "", pic: "", target: "" }], penutup: "",
+    return { pembukaan: "", acara: "", pembahasan: [topikKosong()], keputusan: [{ isi: "", pic: "", target: "" }], penutup: "",
       pembukaanAuto: false, penutupAuto: false };
   }
   function normal(n) {
@@ -63,7 +66,11 @@
     return {
       pembukaan: teks(n.pembukaan),
       acara: teks(n.acara),
-      pembahasan: (Array.isArray(n.pembahasan) ? n.pembahasan : []).map((x) => ({ judul: teks(x && x.judul), isi: teks(x && x.isi) })),
+      pembahasan: (Array.isArray(n.pembahasan) ? n.pembahasan : []).map((x) => ({
+        judul: teks(x && x.judul),
+        pembicara: (x && Array.isArray(x.pembicara) ? x.pembicara : []).map((b) => ({ nama: teks(b && b.nama), komentar: teks(b && b.komentar) })),
+        isi: teks(x && x.isi)
+      })),
       keputusan: (Array.isArray(n.keputusan) ? n.keputusan : []).map((x) => ({ isi: teks(x && x.isi), pic: teks(x && x.pic), target: /^\d{4}-\d{2}-\d{2}$/.test(String(x && x.target)) ? x.target : "" })),
       penutup: teks(n.penutup),
       // true selama kalimat pembuka/penutup masih kalimat otomatis dari data kegiatan
@@ -104,7 +111,18 @@
   }
   function adaIsi(n) {
     n = normal(n);
-    return !!(n.acara.trim() || n.pembahasan.some((x) => x.judul.trim() || x.isi.trim()) || n.keputusan.some((x) => x.isi.trim()));
+    return !!(n.acara.trim() || n.pembahasan.some(topikBerisi) || n.keputusan.some((x) => x.isi.trim()));
+  }
+
+  function pembicaraBerisi(b) { return !!(b.nama.trim() || b.komentar.trim()); }
+  function topikBerisi(x) { return !!(x.judul.trim() || x.isi.trim() || x.pembicara.some(pembicaraBerisi)); }
+  /**
+   * Pembicara menjadi butir bernomor: nama tebal, lalu komentarnya.
+   * Komentar satu paragraf ditulis di bawah nama; beberapa baris menjadi rincian a, b, c.
+   */
+  function butirPembicara(b) {
+    const k = baris(b.komentar);
+    return { teks: b.nama.trim() || "Peserta rapat", tebal: true, rinci: k.length > 1 ? k : [], lanjut: k.length === 1 ? k : [] };
   }
 
   /** Baris isian menjadi butir: [{ teks, rinci: [teks] }]. Penomoran ketikan pengguna dibuang. */
@@ -115,7 +133,7 @@
       if (!t) return;
       const rinci = /^([-•*]|[a-z][.)])\s+/i.exec(t);
       if (rinci && hasil.length) { hasil[hasil.length - 1].rinci.push(t.slice(rinci[0].length).trim()); return; }
-      hasil.push({ teks: t.replace(/^(\d+[.)]|[-•*])\s+/, ""), rinci: [] });
+      hasil.push({ teks: t.replace(/^(\d+[.)]|[-•*])\s+/, ""), rinci: [], lanjut: [] });
     });
     return hasil;
   }
@@ -128,8 +146,9 @@
   function susun(m) {
     const info0 = { pimpinan: m.pimpinan, waktuMulai: m.waktuMulai, waktuSelesai: m.waktuSelesai, zonaWaktu: m.zonaWaktu };
     const n = selaraskan(m.notulen || baru(info0), info0);
-    const topik = n.pembahasan.filter((x) => x.judul.trim() || x.isi.trim()).map((x, i) => ({
-      huruf: huruf(i), judul: x.judul.trim() || "Pembahasan", butir: butir(x.isi)
+    const topik = n.pembahasan.filter(topikBerisi).map((x, i) => ({
+      huruf: huruf(i), judul: x.judul.trim() || "Pembahasan",
+      butir: x.pembicara.filter(pembicaraBerisi).map(butirPembicara).concat(butir(x.isi))
     }));
     const keputusan = n.keputusan.filter((x) => x.isi.trim()).map((x) => ({
       isi: x.isi.trim(), pic: x.pic.trim() || "-", target: x.target ? tanggalPanjang(x.target) : "-"
@@ -177,12 +196,21 @@
         '<small class="nt-hint">Satu baris satu acara, mis. "Sambutan Direktur" atau "Paparan Kepala Pusat Pengembangan Pendidikan".</small>' +
         '<textarea data-f="acara" rows="3">' + esc(n.acara) + "</textarea></div>" +
         '<div class="nt-blok"><label class="nt-label">3. Pembahasan dan Hasil Rapat</label>' +
-        '<small class="nt-hint">Satu topik satu kotak. Di dalam kotak, satu baris satu butir; awali baris dengan tanda - untuk rincian (a, b, c).</small>' +
+        '<small class="nt-hint">Satu topik satu kotak. Di bawah topik, isi nama pembicara dan komentar atau masukannya; tambah pembicara sebanyak yang perlu.</small>' +
         '<div class="nt-topik-daftar">' + n.pembahasan.map((t, i) =>
           '<div class="nt-topik" data-i="' + i + '"><div class="nt-topik-head"><span class="nt-huruf">' + huruf(i) + '.</span>' +
           '<input type="text" data-t="judul" placeholder="Judul topik, mis. Persiapan Monev Pembelajaran" value="' + esc(t.judul) + '">' +
           '<button type="button" class="btn btn-ghost btn-sm nt-hapus" data-hapus-topik="' + i + '" title="Hapus topik">🗑</button></div>' +
-          '<textarea data-t="isi" rows="4" placeholder="Butir pembahasan atau hasil diskusi, satu baris satu butir">' + esc(t.isi) + "</textarea></div>").join("") +
+          '<div class="nt-pbc-daftar">' + t.pembicara.map((b, j) =>
+            '<div class="nt-pbc" data-j="' + j + '">' +
+            '<div class="nt-pbc-head"><label class="nt-pbc-label">Pembicara ' + (j + 1) + '</label>' +
+            '<button type="button" class="btn btn-ghost btn-sm nt-hapus" data-hapus-pbc="' + i + ':' + j + '" title="Hapus pembicara">🗑</button></div>' +
+            '<input type="text" data-b="nama" list="' + idDaftar + '" placeholder="Nama pembicara" value="' + esc(b.nama) + '">' +
+            '<label class="nt-pbc-label">Komentar/Masukan</label>' +
+            '<textarea data-b="komentar" rows="3" placeholder="Komentar atau masukan yang disampaikan; satu baris satu poin">' + esc(b.komentar) + "</textarea></div>").join("") +
+          '</div><button type="button" class="btn btn-ghost btn-sm nt-tambah-pbc" data-tambah-pbc="' + i + '">+ Tambah Pembicara</button>' +
+          '<label class="nt-pbc-label">Hasil pembahasan lain (bila ada)</label>' +
+          '<textarea data-t="isi" rows="2" placeholder="Kesimpulan atau butir lain, satu baris satu butir">' + esc(t.isi) + "</textarea></div>").join("") +
         '</div><button type="button" class="btn btn-ghost btn-sm" data-tambah="topik">+ Tambah Topik</button></div>' +
         '<div class="nt-blok"><label class="nt-label">4. Keputusan Rapat</label>' +
         '<small class="nt-hint">Satu baris satu keputusan, dengan penanggung jawab (PIC) dan tanggal target selesai.</small>' +
@@ -204,6 +232,12 @@
         if (!t) return;
         t.judul = el.querySelector('[data-t="judul"]').value;
         t.isi = el.querySelector('[data-t="isi"]').value;
+        el.querySelectorAll(".nt-pbc").forEach((pe) => {
+          const b = t.pembicara[Number(pe.dataset.j)];
+          if (!b) return;
+          b.nama = pe.querySelector('[data-b="nama"]').value;
+          b.komentar = pe.querySelector('[data-b="komentar"]').value;
+        });
       });
       wadah.querySelectorAll(".nt-kep").forEach((el) => {
         const k = n.keputusan[Number(el.dataset.i)];
@@ -224,11 +258,23 @@
       const b = ev.target.closest("button");
       if (!b || !wadah.contains(b)) return;
       baca();
-      if (b.dataset.tambah === "topik") n.pembahasan.push({ judul: "", isi: "" });
+      let fokus = null;
+      if (b.dataset.tambah === "topik") n.pembahasan.push(topikKosong());
+      else if (b.dataset.tambahPbc != null) {
+        const i = Number(b.dataset.tambahPbc);
+        n.pembahasan[i].pembicara.push({ nama: "", komentar: "" });
+        fokus = () => { const d = wadah.querySelectorAll('.nt-topik[data-i="' + i + '"] .nt-pbc'); return d.length ? d[d.length - 1].querySelector("input") : null; };
+      } else if (b.dataset.hapusPbc != null) {
+        const [i, j] = b.dataset.hapusPbc.split(":").map(Number);
+        const t = n.pembahasan[i], pb = t.pembicara[j];
+        if (pembicaraBerisi(pb) && !window.confirm("Hapus pembicara ini?")) return;
+        t.pembicara.splice(j, 1);
+        if (!t.pembicara.length) t.pembicara.push({ nama: "", komentar: "" });
+      }
       else if (b.dataset.tambah === "keputusan") n.keputusan.push({ isi: "", pic: "", target: "" });
       else if (b.dataset.hapusTopik != null) {
         const t = n.pembahasan[Number(b.dataset.hapusTopik)];
-        if ((t.judul.trim() || t.isi.trim()) && !window.confirm("Hapus topik ini?")) return;
+        if (topikBerisi(t) && !window.confirm("Hapus topik ini?")) return;
         n.pembahasan.splice(Number(b.dataset.hapusTopik), 1);
       } else if (b.dataset.hapusKep != null) {
         const k = n.keputusan[Number(b.dataset.hapusKep)];
@@ -237,14 +283,15 @@
       } else return;
       gambar();
       kabari();
-      const fokus = b.dataset.tambah === "topik" ? wadah.querySelector(".nt-topik:last-child input")
+      const el = fokus ? fokus() : b.dataset.tambah === "topik" ? wadah.querySelector(".nt-topik:last-child input")
         : b.dataset.tambah === "keputusan" ? wadah.querySelector(".nt-kep:last-child textarea") : null;
-      if (fokus) fokus.focus();
+      if (el) el.focus();
     });
     return {
       setIsi(isi) {
         n = normal(isi || kosong());
-        if (!n.pembahasan.length) n.pembahasan.push({ judul: "", isi: "" });
+        if (!n.pembahasan.length) n.pembahasan.push(topikKosong());
+        n.pembahasan.forEach((t) => { if (!t.pembicara.length) t.pembicara.push({ nama: "", komentar: "" }); });
         if (!n.keputusan.length) n.keputusan.push({ isi: "", pic: "", target: "" });
         gambar();
       },
@@ -327,7 +374,9 @@
         keepNext: true, keepLines: true, alignment: rata, spacing: Object.assign({ before: 60, after: 0 }, BARIS)
       }));
       t.butir.forEach((b, i) => {
-        isi.push(gantung(1247, 340, [r((i + 1) + "."), tab(), r(b.teks)]));
+        const ikut = b.lanjut.length || b.rinci.length ? { keepNext: true } : {};
+        isi.push(gantung(1247, 340, [r((i + 1) + ".", b.tebal ? { bold: true } : {}), tab(), r(b.teks, b.tebal ? { bold: true } : {})], ikut));
+        b.lanjut.forEach((x) => isi.push(p(r(x), { indent: { left: 1247 }, alignment: rata })));
         b.rinci.forEach((x, j) => isi.push(gantung(1587, 340, [r(String.fromCharCode(97 + (j % 26)) + "."), tab(), r(x)])));
       });
     });
@@ -507,7 +556,10 @@
       muatkah(LH * 3);
       gantung(t.huruf + ".", t.judul, KIRI + 10, KIRI + 16, { tebal: true });
       t.butir.forEach((b, i) => {
-        gantung((i + 1) + ".", b.teks, KIRI + 16, KIRI + 22);
+        const ikut = b.lanjut.length || b.rinci.length;
+        if (ikut) muatkah(LH * 2);
+        gantung((i + 1) + ".", b.teks, KIRI + 16, KIRI + 22, { tebal: b.tebal });
+        b.lanjut.forEach((x) => paragraf(x, KIRI + 22, KANAN - KIRI - 22));
         b.rinci.forEach((x, j) => gantung(String.fromCharCode(97 + (j % 26)) + ".", x, KIRI + 22, KIRI + 28));
       });
     });
