@@ -2377,7 +2377,8 @@
     const sw = document.querySelector(".meeting-switch");
     if (sw) sw.style.display = "none";
     const fn = document.querySelector(".footer-note");
-    if (fn) fn.textContent = "Data Anda dikirim ke penyelenggara kegiatan dan hanya dipakai untuk daftar hadir.";
+    if (fn) fn.textContent = modeNotulen ? "Notulen tersimpan di Google Sheet milik penyelenggara kegiatan."
+      : "Data Anda dikirim ke penyelenggara kegiatan dan hanya dipakai untuk daftar hadir.";
     $("#participantView").classList.remove("hidden");
 
     const form = $("#pvForm");
