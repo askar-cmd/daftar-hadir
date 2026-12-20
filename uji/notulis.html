@@ -10,6 +10,6 @@ if (st) Object.values(st.sheets).forEach(function (ss) { ss.sheets.forEach(funct
   var iId = head.indexOf("ID Kegiatan"), iTok = head.indexOf("Token Link Notulis");
   sh.data.forEach(function (r) { if (r[iId] === id) tok = r[iTok]; });
 }); });
-document.write(tok ? '<a id="l" href="../index.html?m=' + encodeURIComponent(id) + '&peran=notulis&k=' + encodeURIComponent(tok) + '">buka</a>' : "token tidak ditemukan");
+document.write(tok ? '<a id="l" href="../index.html?m=' + encodeURIComponent(id) + '&notulen=1&k=' + encodeURIComponent(tok) + '">buka</a>' : "token tidak ditemukan");
 if (tok) location.href = document.getElementById("l").href;
 </script>
