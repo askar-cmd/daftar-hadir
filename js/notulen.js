@@ -15,7 +15,7 @@
   const BULAN = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"];
   const HARI = ["Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"];
   const ZONA = ["WITA", "WIB", "WIT"];
-  const BATAS_DAFTAR_PESERTA = 30; // lebih dari ini, peserta cukup ditulis jumlahnya (daftar hadir terlampir)
+  const TEKS_PESERTA = "Lihat Daftar Hadir"; // peserta rapat merujuk ke daftar hadir kegiatan yang sama
 
   function tgl(iso) {
     const d = new Date(String(iso || "") + "T00:00:00");
@@ -54,7 +54,8 @@
   }
 
   function kosong() {
-    return { pembukaan: "", acara: "", pembahasan: [{ judul: "", isi: "" }], keputusan: [{ isi: "", pic: "", target: "" }], penutup: "" };
+    return { pembukaan: "", acara: "", pembahasan: [{ judul: "", isi: "" }], keputusan: [{ isi: "", pic: "", target: "" }], penutup: "",
+      pembukaanAuto: false, penutupAuto: false };
   }
   function normal(n) {
     n = n || {};
@@ -64,14 +65,29 @@
       acara: teks(n.acara),
       pembahasan: (Array.isArray(n.pembahasan) ? n.pembahasan : []).map((x) => ({ judul: teks(x && x.judul), isi: teks(x && x.isi) })),
       keputusan: (Array.isArray(n.keputusan) ? n.keputusan : []).map((x) => ({ isi: teks(x && x.isi), pic: teks(x && x.pic), target: /^\d{4}-\d{2}-\d{2}$/.test(String(x && x.target)) ? x.target : "" })),
-      penutup: teks(n.penutup)
+      penutup: teks(n.penutup),
+      // true selama kalimat pembuka/penutup masih kalimat otomatis dari data kegiatan
+      pembukaanAuto: !!n.pembukaanAuto,
+      penutupAuto: !!n.penutupAuto
     };
+  }
+  /**
+   * Selaraskan dengan data kegiatan: kalimat pembuka dan penutup yang belum diubah notulis
+   * mengikuti nama pimpinan dan jam rapat terbaru.
+   */
+  function selaraskan(n, info) {
+    n = normal(n);
+    if (n.pembukaanAuto) n.pembukaan = kalimatPembuka(info);
+    if (n.penutupAuto) n.penutup = kalimatPenutup(info);
+    return n;
   }
   /** Notulen baru: kalimat pembuka dan penutup langsung terisi, tetap bisa diubah. */
   function baru(info) {
     const n = kosong();
     n.pembukaan = kalimatPembuka(info);
     n.penutup = kalimatPenutup(info);
+    n.pembukaanAuto = true;
+    n.penutupAuto = true;
     return n;
   }
   function kalimatPembuka(info) {
@@ -110,12 +126,8 @@
 
   /** Data yang dicetak, disusun sekali untuk Word dan PDF. */
   function susun(m) {
-    const n = normal(m.notulen || kosong());
-    const hadir = (m.peserta || []).filter((p) => p.ttd);
-    let peserta;
-    if (!hadir.length) peserta = { jumlah: 0, daftar: [] };
-    else if (hadir.length > BATAS_DAFTAR_PESERTA) peserta = { jumlah: hadir.length, daftar: [] };
-    else peserta = { jumlah: hadir.length, daftar: hadir.map((p) => [p.nama, p.jabatan].filter(Boolean).join(", ")) };
+    const info0 = { pimpinan: m.pimpinan, waktuMulai: m.waktuMulai, waktuSelesai: m.waktuSelesai, zonaWaktu: m.zonaWaktu };
+    const n = selaraskan(m.notulen || baru(info0), info0);
     const topik = n.pembahasan.filter((x) => x.judul.trim() || x.isi.trim()).map((x, i) => ({
       huruf: huruf(i), judul: x.judul.trim() || "Pembahasan", butir: butir(x.isi)
     }));
@@ -130,9 +142,9 @@
         ["WAKTU", waktuNotulen(m)],
         ["AGENDA", String(m.agenda || "").trim() || (m.judul || "-")],
         ["PIMPINAN RAPAT", m.pimpinan || "-"],
-        ["NOTULIS", m.notulis || "-"]
+        ["NOTULIS", m.notulis || "-"],
+        ["PESERTA RAPAT", TEKS_PESERTA]
       ],
-      peserta: peserta,
       pembukaan: n.pembukaan.trim() || kalimatPembuka(info),
       acara: baris(n.acara),
       topik: topik,
@@ -141,11 +153,6 @@
       tempatTanggal: "MAKASSAR, " + (tanggalAngka(m.tanggal) || "..../..../........"),
       pimpinan: m.pimpinan || "", notulis: m.notulis || ""
     };
-  }
-  function teksPeserta(s) {
-    if (!s.peserta.jumlah) return ["-"];
-    if (!s.peserta.daftar.length) return [s.peserta.jumlah + " orang (daftar hadir terlampir)"];
-    return null; // dicetak sebagai daftar bernomor
   }
 
   /* =================== Isian (editor) =================== */
@@ -207,7 +214,12 @@
       });
     }
     const kabari = () => { if (opsi.ubah) opsi.ubah(normal(n)); };
-    wadah.addEventListener("input", () => { baca(); kabari(); });
+    wadah.addEventListener("input", (ev) => {
+      const f = ev.target && ev.target.dataset ? ev.target.dataset.f : "";
+      if (f === "pembukaan") n.pembukaanAuto = false;
+      if (f === "penutup") n.penutupAuto = false;
+      baca(); kabari();
+    });
     wadah.addEventListener("click", (ev) => {
       const b = ev.target.closest("button");
       if (!b || !wadah.contains(b)) return;
@@ -292,10 +304,6 @@
       margins: { top: 0, bottom: 20, left: 0, right: 60 }, children: anak });
     const isiSel = (v) => String(v).split(/\r?\n/).map((b) => p(r(b), { alignment: rata }));
     const barisId = s.identitas.map(([k, v]) => new D.TableRow({ children: [selId([p(r(k, { bold: true }))], 0), selId([p(r(":"))], 1), selId(isiSel(v), 2)] }));
-    const tp = teksPeserta(s);
-    const isiPeserta = tp ? tp.map((t) => p(r(t))) :
-      s.peserta.daftar.map((t, i) => gantung(397, 397, [r((i + 1) + "."), tab(), r(t)], { alignment: D.AlignmentType.LEFT }));
-    barisId.push(new D.TableRow({ children: [selId([p(r("PESERTA RAPAT", { bold: true }))], 0), selId([p(r(":"))], 1), selId(isiPeserta, 2)] }));
     isi.push(new D.Table({ width: { size: LEBAR, type: D.WidthType.DXA }, columnWidths: kol, layout: D.TableLayoutType.FIXED, borders: tanpaGaris, rows: barisId }));
 
     // ---- Ringkasan ----
@@ -469,11 +477,6 @@
         doc.splitTextToSize(bagian, LI).forEach((b) => { muatkah(LH); doc.text(b, XI, y + LH * 0.75); y += LH; });
       });
     }));
-    const tp = teksPeserta(s);
-    barisId("PESERTA RAPAT", () => {
-      if (tp) { tp.forEach((t) => { doc.text(t, XI, y + LH * 0.75); y += LH; }); return; }
-      s.peserta.daftar.forEach((t, i) => gantung((i + 1) + ".", t, XI, XI + 7, { rata: false }));
-    });
 
     // ---- Ringkasan ----
     y += 4;
@@ -561,7 +564,7 @@
   }
 
   window.Notulen = {
-    kosong, normal, baru, adaIsi, kalimatPembuka, kalimatPenutup, butir, susun, pasangEditor, buatWord, buatPDF,
-    BATAS_DAFTAR_PESERTA
+    kosong, normal, baru, selaraskan, adaIsi, kalimatPembuka, kalimatPenutup, butir, susun, pasangEditor, buatWord, buatPDF,
+    TEKS_PESERTA
   };
 })();

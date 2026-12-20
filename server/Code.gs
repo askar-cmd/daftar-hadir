@@ -535,7 +535,9 @@ function bersihkanNotulen_(n) {
       x = x || {};
       return { isi: teksNotulen_(x.isi, 3000), pic: teksNotulen_(x.pic, 300), target: tanggal(x.target) };
     }),
-    penutup: teksNotulen_(n.penutup, 5000)
+    penutup: teksNotulen_(n.penutup, 5000),
+    pembukaanAuto: n.pembukaanAuto === true,
+    penutupAuto: n.penutupAuto === true
   };
 }
 /**
