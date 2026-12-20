@@ -103,6 +103,15 @@
         <p class="pv-done-sub">Halaman ini boleh ditutup.</p>
         <button type="button" id="pvAgain" class="btn btn-ghost btn-sm">Isi untuk peserta lain di perangkat ini</button>
       </div>
+      <div id="pvNotulen" class="pv-notulen hidden">
+        <h3>Notulen Rapat</h3>
+        <p class="nt-pengantar">Isi hasil rapat, keputusan, penanggung jawab (PIC), dan target selesai. Isian tersimpan otomatis ke penyelenggara; penyelenggara yang mencetak notulennya.</p>
+        <div id="pvNtEditor" class="nt-editor"></div>
+        <div class="nt-aksi">
+          <button type="button" class="btn btn-primary" id="pvNtSimpan">💾 Simpan Notulen</button>
+          <span class="nt-status" id="pvNtStatus"></span>
+        </div>
+      </div>
     </section>
 
     <!-- ============ 1. Data Kegiatan ============ -->
@@ -296,10 +305,27 @@
       </div>
     </section>
 
-    <!-- ============ 3. Ekspor & Cadangan ============ -->
+    <!-- ============ 3. Notulen Rapat ============ -->
+    <section class="card" id="notulenCard">
+      <div class="card-head">
+        <h2>3. Notulen Rapat</h2>
+        <div class="head-actions">
+          <span class="chip" id="ntStatus">Belum ada notulen</span>
+        </div>
+      </div>
+      <p class="nt-pengantar">Diisi notulis: hasil rapat, keputusan, penanggung jawab (PIC), dan target selesai. Notulis juga bisa mengisi dari HP-nya lewat link tanda tangan Notulis (tombol <strong>Buat Link untuk Peserta</strong>). Isian tersimpan otomatis.</p>
+      <div id="ntEditor" class="nt-editor"></div>
+      <div class="nt-aksi">
+        <button type="button" class="btn btn-primary" id="btnSimpanNotulen">💾 Simpan Notulen</button>
+        <button type="button" class="btn btn-ghost" id="btnNotulenWord">📝 Notulen Word (.docx)</button>
+        <button type="button" class="btn btn-ghost" id="btnNotulenPDF">📄 Notulen PDF</button>
+      </div>
+    </section>
+
+    <!-- ============ 4. Ekspor & Cadangan ============ -->
     <section class="card">
       <div class="card-head">
-        <h2>3. Ekspor &amp; Cadangan</h2>
+        <h2>4. Ekspor &amp; Cadangan</h2>
       </div>
 
       <div class="export-grid">
@@ -540,6 +566,7 @@
   <script src="demo/mock-gas.js"></script>
   <script src="js/online.js"></script>
   <script src="js/signature.js"></script>
+  <script src="js/notulen.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>
