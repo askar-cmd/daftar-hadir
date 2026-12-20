@@ -467,6 +467,14 @@
     if (L.blu) doc.addImage(L.blu, "PNG", margin, 6, 15, 15);
     if (L.poltekkes) doc.addImage(L.poltekkes, "PNG", pageW - margin - 46, 7.4, 46, 12.2);
 
+    // Nama lembaga
+    doc.setTextColor(11, 61, 145);
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(8);
+    doc.text("KEMENTERIAN KESEHATAN REPUBLIK INDONESIA", pageW / 2, 23.5, { align: "center" });
+    doc.setFontSize(10);
+    doc.text("POLITEKNIK KESEHATAN KEMENKES MAKASSAR", pageW / 2, 27.8, { align: "center" });
+
     // Header biru
     doc.setFillColor(11, 61, 145);
     doc.rect(0, 30, pageW, 26, "F");
