@@ -1,5 +1,6 @@
 // TIRUAN server untuk uji tampilan saja (cabang sementara, tidak untuk digabung).
 (function () {
+  if (!localStorage.getItem("dh_admin_key") && location.search.indexOf("m=") < 0) localStorage.setItem("dh_admin_key", "DEMOKEY12345");
   var LS = "demo_gas_store";
   var store = JSON.parse(localStorage.getItem(LS) || "null") || { props: { ADMIN_KEY: "DEMOKEY12345" }, files: {}, folders: {}, sheets: {}, idc: 0 };
   function persist() { localStorage.setItem(LS, JSON.stringify(store)); }
