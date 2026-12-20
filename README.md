@@ -18,6 +18,8 @@ Aplikasi online: `https://askar-cmd.github.io/daftar-hadir/`
   WhatsApp, disalin, atau ditampilkan sebagai **kode QR**.
 - 📱 **Isi sendiri di HP**: peserta mengisi NIP/NIDN/NIM, nama, jabatan, instansi, bagian, dan
   **tanda tangan dengan jari/stylus**.
+- 🪪 **Nomor induk**: NIP, NIDN, NIM, atau NIK untuk tamu. NIK disimpan tersandi (SHA-256) dan tidak pernah
+  ditampilkan atau dicetak. PDF tidak memuat nomor induk peserta.
 - 🔍 **Tombol Cari**: peserta yang pernah hadir cukup mengetik NIP/NIDN/NIM lalu Cari; nama, jabatan,
   instansi, dan bagian terisi dari kehadiran sebelumnya dan tetap bisa diubah.
 - 🏢 **Instansi dan Bagian**: dipilih dari daftar; penyelenggara dan peserta bisa menambah nama baru.

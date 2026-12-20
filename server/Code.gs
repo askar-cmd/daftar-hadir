@@ -26,7 +26,7 @@ var KOLOM_KEGIATAN = ['id', 'judul', 'tanggal', 'waktuMulai', 'waktuSelesai', 'm
   'pimpinanNip', 'notulisNip', 'tokenPimpinan', 'tokenNotulis',
   'ttdPimpinanFile', 'ttdPimpinanTs', 'ttdNotulisFile', 'ttdNotulisTs'];
 var KOLOM_PESERTA = ['id', 'idKegiatan', 'waktuKirim', 'ts', 'nama', 'nip', 'jabatan', 'instansi',
-  'sumber', 'status', 'idFileTTD', 'linkTTD', 'bagian'];
+  'sumber', 'status', 'idFileTTD', 'linkTTD', 'bagian', 'jenisNomor', 'kunciNomor'];
 
 var JUDUL_KOLOM_KEGIATAN = ['ID Kegiatan', 'Nama Kegiatan', 'Tanggal', 'Waktu Mulai', 'Waktu Selesai',
   'Mode', 'Tempat', 'Pimpinan Rapat', 'Notulis', 'Agenda', 'Link Zoom', 'ID Rapat', 'Passcode',
@@ -34,16 +34,19 @@ var JUDUL_KOLOM_KEGIATAN = ['ID Kegiatan', 'Nama Kegiatan', 'Tanggal', 'Waktu Mu
   'NIP Pimpinan Rapat', 'NIP Notulis', 'Token Link Pimpinan', 'Token Link Notulis',
   'ID Berkas TTD Pimpinan', 'Waktu TTD Pimpinan (ms)', 'ID Berkas TTD Notulis', 'Waktu TTD Notulis (ms)'];
 var JUDUL_KOLOM_PESERTA = ['ID Peserta', 'ID Kegiatan', 'Waktu Kirim', 'Cap Waktu (ms)', 'Nama',
-  'NIP / NIM', 'Jabatan', 'Instansi', 'Sumber', 'Status', 'ID Berkas TTD', 'Link Tanda Tangan', 'Bagian'];
+  'NIP / NIM', 'Jabatan', 'Instansi', 'Sumber', 'Status', 'ID Berkas TTD', 'Link Tanda Tangan', 'Bagian',
+  'Jenis Nomor Induk', 'Kunci Nomor (NIK tersandi)'];
 
 var KOLOM_PEJABAT = ['id', 'peran', 'nama', 'nip', 'status', 'diubah'];
 var JUDUL_KOLOM_PEJABAT = ['ID', 'Peran', 'Nama', 'NIP', 'Status', 'Diubah'];
 var PERAN = { pimpinan: 'Pimpinan', notulis: 'Notulis' };
 
 /** Basis data peserta: satu baris per NIP/NIDN/NIM, diperbarui setiap kali peserta mengisi daftar hadir. */
-var KOLOM_BASIS = ['kunci', 'nip', 'nama', 'jabatan', 'instansi', 'bagian', 'diubah', 'jumlahHadir'];
-var JUDUL_KOLOM_BASIS = ['Kunci (NIP tanpa spasi)', 'NIP / NIDN / NIM', 'Nama', 'Jabatan', 'Instansi', 'Bagian',
-  'Terakhir Diperbarui', 'Jumlah Kehadiran'];
+var KOLOM_BASIS = ['kunci', 'nip', 'nama', 'jabatan', 'instansi', 'bagian', 'diubah', 'jumlahHadir', 'jenisNomor'];
+var JUDUL_KOLOM_BASIS = ['Kunci (nomor tanpa spasi; NIK tersandi)', 'NIP / NIDN / NIM', 'Nama', 'Jabatan', 'Instansi', 'Bagian',
+  'Terakhir Diperbarui', 'Jumlah Kehadiran', 'Jenis Nomor Induk'];
+/** Jenis nomor induk. NIK (tamu) tidak pernah disimpan apa adanya, hanya sandinya. */
+var JENIS_NOMOR = ['NIP', 'NIDN', 'NIM', 'NIK'];
 
 /** Daftar pilihan Instansi dan Bagian. */
 var KOLOM_REFERENSI = ['id', 'jenis', 'nama', 'status', 'sumber', 'diubah'];
@@ -186,8 +189,9 @@ function aksiKirim_(req) {
   var data = bacaBaris_(sheet, KOLOM_PESERTA);
   var pidMinta = admin && POLA_ID.test(String(req.pid || '')) ? String(req.pid) : '';
   var namaKunci = normalNama_(nama);
-  var nip = bersih_(p.nip, 40);
-  var nipKunci = normalNip_(nip);
+  var jenisNomor = JENIS_NOMOR.indexOf(p.jenisNomor) >= 0 ? p.jenisNomor : 'NIP';
+  var nipKunci = kunciNomor_(jenisNomor, p.nip);
+  var nip = jenisNomor === 'NIK' ? '' : bersih_(p.nip, 40);
 
   var barisLama = null;
   for (var i = 0; i < data.length; i++) {
@@ -197,8 +201,8 @@ function aksiKirim_(req) {
     if (normalNama_(r.nama) === namaKunci) {
       throw galat_('Nama "' + nama + '" sudah tercatat hadir pada kegiatan ini.', 'GANDA');
     }
-    if (nipKunci && normalNip_(r.nip) === nipKunci) {
-      throw galat_('NIP/NIDN/NIM ' + nip + ' sudah tercatat hadir pada kegiatan ini.', 'GANDA');
+    if (nipKunci && (r.kunciNomor || normalNip_(r.nip)) === nipKunci) {
+      throw galat_((jenisNomor === 'NIK' ? 'NIK ini' : jenisNomor + ' ' + nip) + ' sudah tercatat hadir pada kegiatan ini.', 'GANDA');
     }
   }
 
@@ -219,7 +223,8 @@ function aksiKirim_(req) {
     ts: String(sekarang.getTime()),
     nama: nama, nip: nip, jabatan: bersih_(p.jabatan, 150), instansi: bersih_(p.instansi, 150),
     sumber: admin ? 'Penyelenggara' : 'Link peserta', status: 'Aktif',
-    idFileTTD: berkas.getId(), linkTTD: berkas.getUrl(), bagian: bersih_(p.bagian, 150)
+    idFileTTD: berkas.getId(), linkTTD: berkas.getUrl(), bagian: bersih_(p.bagian, 150),
+    jenisNomor: nipKunci ? jenisNomor : '', kunciNomor: nipKunci
   };
   pastikanJudulKolom_(sheet, JUDUL_KOLOM_PESERTA);
   if (barisLama) tulisBaris_(sheet, barisLama._baris, KOLOM_PESERTA, obj);
@@ -310,6 +315,7 @@ function aksiDaftarPeserta_(req) {
     if (r.idKegiatan !== req.id || r.status !== 'Aktif') return;
     var item = {
       id: r.id, nama: r.nama, nip: r.nip, jabatan: r.jabatan, instansi: r.instansi, bagian: r.bagian,
+      jenisNomor: r.jenisNomor || (r.nip ? 'NIP' : ''),
       sumber: r.sumber, waktuKirim: r.waktuKirim, ts: Number(r.ts) || null
     };
     var kunciCache = r.id + '@' + r.ts;
@@ -431,8 +437,11 @@ function aksiCari_(req) {
   var k = cariKegiatan_(req.id);
   if (!k) throw galat_('Kegiatan tidak ditemukan.', 'TIDAK_ADA');
   if (!admin && k.status === 'Ditutup') throw galat_('Pengisian daftar hadir sudah ditutup.', 'DITUTUP');
-  var kunci = normalNip_(req.nip);
-  if (!/^[0-9A-Z]{5,30}$/.test(kunci)) throw galat_('Tulis NIP/NIDN/NIM dengan benar (angka/huruf, minimal 5 karakter).');
+  var jenis = JENIS_NOMOR.indexOf(req.jenis) >= 0 ? req.jenis : 'NIP';
+  var kunci = kunciNomor_(jenis, req.nip);
+  if (!kunci) {
+    throw galat_(jenis === 'NIK' ? 'NIK harus 16 angka.' : 'Tulis ' + jenis + ' dengan benar (angka/huruf, minimal 5 karakter).');
+  }
   if (!admin) {
     var cache = CacheService.getScriptCache();
     var ck = 'cari_' + k.id;
@@ -462,11 +471,13 @@ function sheetBasis_() {
 
 /** Menambah atau memperbarui data peserta di basis data (hanya bila NIP/NIDN/NIM diisi). */
 function simpanBasis_(p, hadirBaru) {
-  var kunci = normalNip_(p.nip);
-  if (!kunci || kunci.length < 5) return;
+  var kunci = p.kunciNomor;
+  if (!kunci) return;
   var sheet = sheetBasis_();
+  pastikanJudulKolom_(sheet, JUDUL_KOLOM_BASIS);
   var data = bacaBaris_(sheet, KOLOM_BASIS);
-  var obj = { kunci: kunci, nip: p.nip, nama: p.nama, jabatan: p.jabatan, instansi: p.instansi, bagian: p.bagian,
+  var obj = { kunci: kunci, nip: p.jenisNomor === 'NIK' ? '(NIK tersandi)' : p.nip, nama: p.nama, jabatan: p.jabatan,
+    instansi: p.instansi, bagian: p.bagian, jenisNomor: p.jenisNomor,
     diubah: Utilities.formatDate(new Date(), ZONA_WAKTU, 'yyyy-MM-dd HH:mm:ss'), jumlahHadir: '1' };
   for (var i = 0; i < data.length; i++) {
     if (data[i].kunci === kunci) {
@@ -718,6 +729,24 @@ function bersih_(s, maks) {
 }
 function normalNama_(s) {
   return String(s || '').toLowerCase().replace(/^'/, '').replace(/[^a-z0-9\u00c0-\u024f]+/g, ' ').trim();
+}
+/**
+ * Kunci pencarian nomor induk. NIP/NIDN/NIM: huruf dan angka saja.
+ * NIK: disandikan SHA-256 dengan garam rahasia skrip, jadi NIK tidak tersimpan di Sheet.
+ * Mengembalikan '' bila nomor tidak sah.
+ */
+function kunciNomor_(jenis, nomor) {
+  if (jenis === 'NIK') {
+    var nik = String(nomor || '').replace(/\D/g, '');
+    if (nik.length !== 16) return '';
+    var props = PropertiesService.getScriptProperties();
+    var garam = props.getProperty('GARAM_NIK');
+    if (!garam) { garam = Utilities.getUuid() + Utilities.getUuid(); props.setProperty('GARAM_NIK', garam); }
+    var bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, garam + ':' + nik, Utilities.Charset.UTF_8);
+    return 'NIK-' + bytes.map(function (b) { return ('0' + (b & 255).toString(16)).slice(-2); }).join('').slice(0, 40);
+  }
+  var k = normalNip_(nomor);
+  return /^[0-9A-Z]{5,30}$/.test(k) ? k : '';
 }
 function normalNip_(s) {
   return String(s || '').toUpperCase().replace(/^'/, '').replace(/[^0-9A-Z]/g, '');
