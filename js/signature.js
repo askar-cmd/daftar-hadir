@@ -114,6 +114,22 @@
     return this.canvas.toDataURL("image/png");
   };
 
+  /** PNG ringkas: diperkecil ke lebar maksimum (default 600 px) agar hemat kuota dan cepat dikirim. */
+  SignaturePad.prototype.toCompactDataURL = function (maxW) {
+    maxW = maxW || 600;
+    const c = this.canvas;
+    const scale = Math.min(1, maxW / Math.max(1, c.width));
+    if (scale >= 1) return this.toDataURL();
+    const t = document.createElement("canvas");
+    t.width = Math.max(1, Math.round(c.width * scale));
+    t.height = Math.max(1, Math.round(c.height * scale));
+    const tctx = t.getContext("2d");
+    tctx.imageSmoothingEnabled = true;
+    tctx.imageSmoothingQuality = "high";
+    tctx.drawImage(c, 0, 0, t.width, t.height);
+    return t.toDataURL("image/png");
+  };
+
   SignaturePad.prototype.loadDataURL = function (dataURL) {
     const img = new Image();
     const self = this;

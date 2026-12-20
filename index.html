@@ -25,6 +25,7 @@
         <label for="meetingSelect">Kegiatan aktif</label>
         <select id="meetingSelect" aria-label="Pilih kegiatan"></select>
         <button type="button" id="btnNewMeeting" class="btn btn-primary btn-sm">+ Rapat Baru</button>
+        <button type="button" id="btnSettings" class="btn btn-light btn-sm" title="Pengaturan Google Sheet">⚙ Pengaturan</button>
       </div>
     </div>
   </header>
@@ -37,7 +38,7 @@
         <h2 id="pvTitle">Daftar Hadir Kegiatan</h2>
         <span class="chip" id="pvMeta"></span>
       </div>
-      <div id="pvInfo" class="save-note"></div>
+      <div id="pvInfo" class="pv-info"></div>
       <form id="pvForm" autocomplete="off">
         <div class="grid">
           <div class="field span2">
@@ -58,7 +59,8 @@
           </div>
         </div>
 
-        <h3 class="pv-sig-title">✍️ Tanda Tangan Digital</h3>
+        <h3 class="pv-sig-title">✍️ Tanda Tangan</h3>
+        <p class="pv-sig-hint">Gunakan jari atau stylus pada kotak di bawah ini.</p>
         <div class="sig-canvas-box pv-canvas">
           <canvas id="pvCanvas"></canvas>
           <div id="pvPlaceholder" class="sig-placeholder">Gambar tanda tangan di sini</div>
@@ -70,6 +72,13 @@
         </div>
         <p id="pvStatus" class="pv-status"></p>
       </form>
+      <div id="pvDone" class="pv-done hidden">
+        <div class="pv-done-ico">✔</div>
+        <h3>Daftar hadir Anda sudah tercatat</h3>
+        <p id="pvDoneName"></p>
+        <p class="pv-done-sub">Halaman ini boleh ditutup.</p>
+        <button type="button" id="pvAgain" class="btn btn-ghost btn-sm">Isi untuk peserta lain di perangkat ini</button>
+      </div>
     </section>
 
     <!-- ============ 1. Data Kegiatan ============ -->
@@ -140,9 +149,14 @@
           </div>
         </div>
 
+        <label class="switch-row" for="fTerima">
+          <input type="checkbox" id="fTerima" checked>
+          <span>Terima isian peserta lewat link <small>(matikan untuk menutup pengisian daftar hadir)</small></span>
+        </label>
+
         <div class="form-actions">
           <button type="submit" class="btn btn-primary" id="btnSaveMeeting">💾 Simpan Data Kegiatan</button>
-          <button type="button" class="btn btn-ghost" id="btnShare">🔗 Bagikan Link</button>
+          <button type="button" class="btn btn-accent" id="btnShare">🔗 Buat Link untuk Peserta</button>
         </div>
       </form>
     </section>
@@ -151,7 +165,11 @@
     <section class="card">
       <div class="card-head">
         <h2>2. Peserta &amp; Tanda Tangan</h2>
-        <span class="chip" id="countChip">0 peserta · 0 TTD</span>
+        <div class="head-chips">
+          <span class="chip" id="countChip">0 peserta · 0 TTD</span>
+          <span class="chip sync-chip" id="syncChip">📴 Hanya di perangkat ini</span>
+          <button type="button" id="btnRefresh" class="btn btn-ghost btn-sm" title="Ambil daftar hadir terbaru dari Google Sheet">⟳ Perbarui</button>
+        </div>
       </div>
 
       <form id="pesertaForm" class="peserta-form" autocomplete="off">
@@ -230,11 +248,11 @@
       </div>
 
       <div class="save-note">
-        <p>💡 <strong>Simpan ke Google Drive:</strong> setelah mengekspor, berkas turun ke folder <em>Unduhan</em> komputer Anda. Pindahkan ke folder Google Drive pilihan Anda (mis. <code>G:\My Drive\daftar-hadir\hasil</code>). Data tersimpan otomatis di browser <em>(localStorage)</em> selama perangkat sama — gunakan <strong>Cadangan Penuh</strong> untuk memindahkan ke perangkat lain.</p>
+        <p>💡 <strong>Penyimpanan:</strong> bila server Google Sheet sudah dipasang dan Kunci Admin diisi, data kegiatan, daftar hadir, dan tanda tangan otomatis tersimpan di Google Sheet dan Google Drive penyelenggara. Hasil ekspor (PDF, Excel, dan lainnya) turun ke folder <em>Unduhan</em> perangkat Anda.</p>
       </div>
     </section>
 
-    <p class="footer-note">Aplikasi berjalan sepenuhnya di perangkat/doom Anda. Tidak ada data yang dikirim ke server lain.</p>
+    <p class="footer-note">Data tersimpan di perangkat ini dan, bila server dipasang, di Google Sheet serta Google Drive milik penyelenggara.</p>
   </main>
 
   <!-- ============ Modal Bagikan Link ============ -->
@@ -247,13 +265,46 @@
         </div>
         <button type="button" id="shareClose" class="btn btn-ghost btn-icon" aria-label="Tutup">&times;</button>
       </div>
-      <div class="share-body">
-        <div class="share-qr-wrap"><img id="shareQR" alt="Kode QR"></div>
+      <p id="shareTitle" class="share-title"></p>
+      <p id="shareWait" class="share-wait">Menyiapkan link…</p>
+      <div id="shareReady" class="share-body hidden">
+        <div class="share-qr-wrap"><img id="shareQR" alt="Kode QR link daftar hadir"></div>
+        <p class="share-note">Peserta bisa memindai kode QR ini atau membuka link di bawah.</p>
         <div class="share-link-row">
-          <input type="text" id="shareLink" readonly>
+          <input type="text" id="shareLink" readonly aria-label="Link untuk peserta">
           <button type="button" id="copyLink" class="btn btn-primary">Salin</button>
         </div>
-        <p class="share-note">⚠️ Pastikan <em>Firebase</em> sudah dikonfigurasi dan data kegiatan sudah disimpan sebelum dibagikan.</p>
+        <div class="share-actions">
+          <button type="button" id="shareWa" class="btn btn-wa">Kirim lewat WhatsApp</button>
+          <button type="button" id="shareQrDl" class="btn btn-ghost">Unduh Kode QR</button>
+        </div>
+        <p id="shareClosed" class="share-warn hidden">⚠️ Pengisian sedang ditutup. Centang "Terima isian peserta lewat link" lalu simpan agar peserta bisa mengisi.</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ Modal Pengaturan ============ -->
+  <div id="settingsModal" class="modal-overlay hidden" aria-hidden="true">
+    <div class="modal">
+      <div class="modal-head">
+        <div>
+          <h3>Pengaturan Google Sheet</h3>
+          <p class="modal-sub">Khusus penyelenggara. Kunci Admin hanya tersimpan di perangkat ini.</p>
+        </div>
+        <button type="button" id="setClose" class="btn btn-ghost btn-icon" aria-label="Tutup">&times;</button>
+      </div>
+      <p id="setServer" class="set-status"></p>
+      <p id="setNote" class="set-note"></p>
+      <div class="field">
+        <label for="setKey">Kunci Admin</label>
+        <div class="share-link-row">
+          <input type="password" id="setKey" autocomplete="off" placeholder="Kunci dari log skrip Google">
+          <button type="button" id="setKeyShow" class="btn btn-ghost">Lihat</button>
+        </div>
+      </div>
+      <p id="setResult" class="set-status"></p>
+      <div class="modal-actions">
+        <button type="button" id="setSave" class="btn btn-primary">Simpan &amp; Uji Sambungan</button>
       </div>
     </div>
   </div>
@@ -288,9 +339,8 @@
   <script src="lib/xlsx.full.min.js"></script>
   <script src="lib/jspdf.umd.min.js"></script>
   <script src="lib/jspdf.plugin.autotable.min.js"></script>
-  <script src="lib/firebase-app-compat.js"></script>
-  <script src="lib/firebase-database-compat.js"></script>
-  <script src="js/firebase-config.js"></script>
+  <script src="lib/qrcode.js"></script>
+  <script src="js/config.js"></script>
   <script src="js/online.js"></script>
   <script src="js/signature.js"></script>
   <script src="js/app.js"></script>

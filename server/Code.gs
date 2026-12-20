@@ -1,0 +1,374 @@
+/**
+ * Server Daftar Hadir Kegiatan (Google Apps Script)
+ * ------------------------------------------------------------
+ * Menyimpan data kegiatan dan daftar hadir peserta ke Google Sheet,
+ * dan gambar tanda tangan (PNG) ke folder Google Drive pemilik skrip.
+ *
+ * Cara pasang singkat (panduan lengkap: server/PANDUAN-PASANG.md):
+ *   1. Tempel seluruh isi berkas ini di script.google.com (proyek baru).
+ *   2. Jalankan fungsi "setup" sekali, izinkan akses, salin Kunci Admin dari log.
+ *   3. Terapkan sebagai Aplikasi Web: Jalankan sebagai "Saya",
+ *      Yang memiliki akses "Siapa saja". Salin URL aplikasi web.
+ */
+
+var NAMA_SPREADSHEET = 'Daftar Hadir Kegiatan (Data Aplikasi)';
+var NAMA_FOLDER = 'Daftar Hadir Kegiatan - Tanda Tangan';
+var ZONA_WAKTU = 'Asia/Makassar';
+
+var SHEET_KEGIATAN = 'Kegiatan';
+var SHEET_PESERTA = 'Peserta';
+
+var KOLOM_KEGIATAN = ['id', 'judul', 'tanggal', 'waktuMulai', 'waktuSelesai', 'mode', 'tempat',
+  'pimpinan', 'notulis', 'agenda', 'linkZoom', 'idRapat', 'passcode', 'status', 'dibuat', 'diubah'];
+var KOLOM_PESERTA = ['id', 'idKegiatan', 'waktuKirim', 'ts', 'nama', 'nip', 'jabatan', 'instansi',
+  'sumber', 'status', 'idFileTTD', 'linkTTD'];
+
+var JUDUL_KOLOM_KEGIATAN = ['ID Kegiatan', 'Nama Kegiatan', 'Tanggal', 'Waktu Mulai', 'Waktu Selesai',
+  'Mode', 'Tempat', 'Pimpinan Rapat', 'Notulis', 'Agenda', 'Link Zoom', 'ID Rapat', 'Passcode',
+  'Status Pengisian', 'Dibuat', 'Diubah'];
+var JUDUL_KOLOM_PESERTA = ['ID Peserta', 'ID Kegiatan', 'Waktu Kirim', 'Cap Waktu (ms)', 'Nama',
+  'NIP / NIM', 'Jabatan', 'Instansi', 'Sumber', 'Status', 'ID Berkas TTD', 'Link Tanda Tangan'];
+
+var POLA_ID = /^[A-Za-z0-9_-]{4,64}$/;
+var BATAS_TTD = 450000; // panjang maksimum data URL tanda tangan (karakter)
+
+/* =================== Fungsi yang dijalankan manual =================== */
+
+/** Jalankan SEKALI setelah menempel skrip. Membuat Sheet, folder, dan Kunci Admin. */
+function setup() {
+  var props = PropertiesService.getScriptProperties();
+  var ss = ambilSpreadsheet_(true);
+  var folder = ambilFolderInduk_(true);
+  var kunci = props.getProperty('ADMIN_KEY');
+  if (!kunci) {
+    kunci = buatKunci_();
+    props.setProperty('ADMIN_KEY', kunci);
+  }
+  Logger.log('================ PENGATURAN SELESAI ================');
+  Logger.log('Spreadsheet data : ' + ss.getUrl());
+  Logger.log('Folder tanda tangan : ' + folder.getUrl());
+  Logger.log('KUNCI ADMIN (salin dan simpan, jangan dibagikan): ' + kunci);
+  Logger.log('Langkah berikutnya: Terapkan > Deployment baru > Aplikasi web.');
+}
+
+/** Menampilkan Kunci Admin yang sedang berlaku. */
+function tampilkanKunciAdmin() {
+  Logger.log('KUNCI ADMIN: ' + PropertiesService.getScriptProperties().getProperty('ADMIN_KEY'));
+}
+
+/** Membuat Kunci Admin baru (kunci lama tidak berlaku lagi). */
+function gantiKunciAdmin() {
+  var kunci = buatKunci_();
+  PropertiesService.getScriptProperties().setProperty('ADMIN_KEY', kunci);
+  Logger.log('KUNCI ADMIN BARU: ' + kunci);
+}
+
+/* =================== Pintu masuk aplikasi web =================== */
+
+function doGet() {
+  return balas_({ ok: true, app: 'daftar-hadir', versi: 1 });
+}
+
+function doPost(e) {
+  var req;
+  try {
+    req = JSON.parse((e && e.postData && e.postData.contents) || '{}');
+  } catch (err) {
+    return balas_({ ok: false, error: 'Permintaan tidak dapat dibaca.' });
+  }
+  var lock = LockService.getScriptLock();
+  try {
+    lock.waitLock(25000);
+  } catch (err) {
+    return balas_({ ok: false, error: 'Server sedang sibuk, silakan coba lagi.' });
+  }
+  try {
+    return balas_(proses_(req));
+  } catch (err) {
+    return balas_({ ok: false, error: String((err && err.message) || err), code: err && err.code });
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function proses_(req) {
+  switch (req.action) {
+    case 'ping': return { ok: true, admin: isAdmin_(req) };
+    case 'info': return aksiInfo_(req);
+    case 'submit': return aksiKirim_(req);
+    case 'saveMeeting': wajibAdmin_(req); return aksiSimpanKegiatan_(req);
+    case 'listMeetings': wajibAdmin_(req); return aksiDaftarKegiatan_();
+    case 'listPeserta': wajibAdmin_(req); return aksiDaftarPeserta_(req);
+    case 'deletePeserta': wajibAdmin_(req); return aksiHapusPeserta_(req);
+    default: throw galat_('Aksi tidak dikenal.');
+  }
+}
+
+/* =================== Aksi =================== */
+
+/** Info kegiatan untuk peserta (tanpa data peserta lain). */
+function aksiInfo_(req) {
+  var k = cariKegiatan_(req.id);
+  if (!k) throw galat_('Kegiatan tidak ditemukan.', 'TIDAK_ADA');
+  return {
+    ok: true,
+    info: {
+      id: k.id, judul: k.judul, tanggal: k.tanggal, waktuMulai: k.waktuMulai,
+      waktuSelesai: k.waktuSelesai, mode: k.mode, tempat: k.tempat, agenda: k.agenda,
+      status: k.status || 'Dibuka'
+    }
+  };
+}
+
+/** Peserta (atau penyelenggara) mengirim daftar hadir + tanda tangan. */
+function aksiKirim_(req) {
+  var admin = isAdmin_(req);
+  var k = cariKegiatan_(req.id);
+  if (!k) throw galat_('Kegiatan tidak ditemukan.', 'TIDAK_ADA');
+  if (!admin && k.status === 'Ditutup') throw galat_('Pengisian daftar hadir sudah ditutup.', 'DITUTUP');
+
+  var p = req.peserta || {};
+  var nama = bersih_(p.nama, 120);
+  if (!nama) throw galat_('Nama wajib diisi.');
+  var ttd = String(req.ttd || '');
+  if (ttd.indexOf('data:image/png;base64,') !== 0) throw galat_('Tanda tangan tidak valid.');
+  if (ttd.length > BATAS_TTD) throw galat_('Gambar tanda tangan terlalu besar.');
+
+  var sheet = ambilSheet_(SHEET_PESERTA);
+  var data = bacaBaris_(sheet, KOLOM_PESERTA);
+  var pidMinta = admin && POLA_ID.test(String(req.pid || '')) ? String(req.pid) : '';
+  var namaKunci = normalNama_(nama);
+
+  var barisLama = null;
+  for (var i = 0; i < data.length; i++) {
+    var r = data[i];
+    if (r.idKegiatan !== k.id || r.status === 'Dihapus') continue;
+    if (pidMinta && r.id === pidMinta) { barisLama = r; continue; }
+    if (normalNama_(r.nama) === namaKunci) {
+      throw galat_('Nama "' + nama + '" sudah tercatat hadir pada kegiatan ini.', 'GANDA');
+    }
+  }
+
+  var pid = barisLama ? barisLama.id : (pidMinta || ('p' + Utilities.getUuid().replace(/-/g, '').slice(0, 16)));
+  var nomor = barisLama ? '' : (hitungAktif_(data, k.id) + 1);
+  var folder = folderKegiatan_(k);
+  var bytes = Utilities.base64Decode(ttd.split(',')[1]);
+  var namaBerkas = (nomor ? pad2_(nomor) + '_' : '') + namaBerkas_(nama) + '_' + pid.slice(-6) + '.png';
+  var berkas = folder.createFile(Utilities.newBlob(bytes, 'image/png', namaBerkas));
+  if (barisLama && barisLama.idFileTTD) {
+    try { DriveApp.getFileById(barisLama.idFileTTD).setTrashed(true); } catch (e) { /* abaikan */ }
+  }
+
+  var sekarang = new Date();
+  var obj = {
+    id: pid, idKegiatan: k.id,
+    waktuKirim: Utilities.formatDate(sekarang, ZONA_WAKTU, 'yyyy-MM-dd HH:mm:ss'),
+    ts: String(sekarang.getTime()),
+    nama: nama, nip: bersih_(p.nip, 40), jabatan: bersih_(p.jabatan, 150), instansi: bersih_(p.instansi, 150),
+    sumber: admin ? 'Penyelenggara' : 'Link peserta', status: 'Aktif',
+    idFileTTD: berkas.getId(), linkTTD: berkas.getUrl()
+  };
+  if (barisLama) tulisBaris_(sheet, barisLama._baris, KOLOM_PESERTA, obj);
+  else tambahBaris_(sheet, KOLOM_PESERTA, obj);
+  return { ok: true, id: pid, ts: Number(obj.ts) };
+}
+
+function aksiSimpanKegiatan_(req) {
+  var m = req.meeting || {};
+  if (!POLA_ID.test(String(m.id || ''))) throw galat_('ID kegiatan tidak valid.');
+  var sheet = ambilSheet_(SHEET_KEGIATAN);
+  var data = bacaBaris_(sheet, KOLOM_KEGIATAN);
+  var lama = null;
+  for (var i = 0; i < data.length; i++) if (data[i].id === m.id) { lama = data[i]; break; }
+  var stempel = Utilities.formatDate(new Date(), ZONA_WAKTU, 'yyyy-MM-dd HH:mm:ss');
+  var obj = {
+    id: m.id,
+    judul: bersih_(m.judul, 200), tanggal: bersih_(m.tanggal, 20), waktuMulai: bersih_(m.waktuMulai, 10),
+    waktuSelesai: bersih_(m.waktuSelesai, 10), mode: bersih_(m.mode, 20), tempat: bersih_(m.tempat, 200),
+    pimpinan: bersih_(m.pimpinan, 150), notulis: bersih_(m.notulis, 150), agenda: bersih_(m.agenda, 3000),
+    linkZoom: bersih_(m.linkZoom, 500), idRapat: bersih_(m.idRapat, 60), passcode: bersih_(m.passcode, 60),
+    status: m.status === 'Ditutup' ? 'Ditutup' : 'Dibuka',
+    dibuat: lama ? lama.dibuat : stempel, diubah: stempel
+  };
+  if (lama) tulisBaris_(sheet, lama._baris, KOLOM_KEGIATAN, obj);
+  else tambahBaris_(sheet, KOLOM_KEGIATAN, obj);
+  return { ok: true };
+}
+
+function aksiDaftarKegiatan_() {
+  var data = bacaBaris_(ambilSheet_(SHEET_KEGIATAN), KOLOM_KEGIATAN);
+  return { ok: true, meetings: data.map(function (r) { delete r._baris; return r; }) };
+}
+
+/** Daftar peserta aktif. Gambar TTD hanya dikirim untuk ID yang belum dimiliki aplikasi. */
+function aksiDaftarPeserta_(req) {
+  var sudahAda = {};
+  (req.known || []).forEach(function (x) { sudahAda[x] = true; });
+  var data = bacaBaris_(ambilSheet_(SHEET_PESERTA), KOLOM_PESERTA);
+  var hasil = [];
+  data.forEach(function (r) {
+    if (r.idKegiatan !== req.id || r.status !== 'Aktif') return;
+    var item = {
+      id: r.id, nama: r.nama, nip: r.nip, jabatan: r.jabatan, instansi: r.instansi,
+      sumber: r.sumber, waktuKirim: r.waktuKirim, ts: Number(r.ts) || null
+    };
+    var kunciCache = r.id + '@' + r.ts;
+    if (!sudahAda[kunciCache] && r.idFileTTD) {
+      try {
+        item.ttd = 'data:image/png;base64,' +
+          Utilities.base64Encode(DriveApp.getFileById(r.idFileTTD).getBlob().getBytes());
+      } catch (e) { item.ttdHilang = true; }
+    }
+    hasil.push(item);
+  });
+  return { ok: true, peserta: hasil };
+}
+
+function aksiHapusPeserta_(req) {
+  var sheet = ambilSheet_(SHEET_PESERTA);
+  var data = bacaBaris_(sheet, KOLOM_PESERTA);
+  for (var i = 0; i < data.length; i++) {
+    var r = data[i];
+    if (r.id === req.pid && r.idKegiatan === req.id) {
+      r.status = 'Dihapus';
+      tulisBaris_(sheet, r._baris, KOLOM_PESERTA, r);
+      if (r.idFileTTD) {
+        try { DriveApp.getFileById(r.idFileTTD).setTrashed(true); } catch (e) { /* abaikan */ }
+      }
+      return { ok: true };
+    }
+  }
+  return { ok: true, tidakAda: true };
+}
+
+/* =================== Pembantu: hak akses =================== */
+
+function isAdmin_(req) {
+  var kunci = PropertiesService.getScriptProperties().getProperty('ADMIN_KEY');
+  return !!kunci && String(req.adminKey || '') === kunci;
+}
+function wajibAdmin_(req) {
+  if (!isAdmin_(req)) throw galat_('Kunci admin salah atau belum diisi.', 'BUKAN_ADMIN');
+}
+
+/* =================== Pembantu: Sheet & Drive =================== */
+
+function ambilSpreadsheet_(bolehBuat) {
+  var props = PropertiesService.getScriptProperties();
+  var id = props.getProperty('SPREADSHEET_ID');
+  if (id) {
+    try { return SpreadsheetApp.openById(id); } catch (e) { if (!bolehBuat) throw e; }
+  }
+  if (!bolehBuat) throw galat_('Server belum diatur. Jalankan fungsi setup terlebih dahulu.');
+  var ss = SpreadsheetApp.create(NAMA_SPREADSHEET);
+  siapkanSheet_(ss.getSheets()[0], SHEET_KEGIATAN, JUDUL_KOLOM_KEGIATAN);
+  siapkanSheet_(ss.insertSheet(), SHEET_PESERTA, JUDUL_KOLOM_PESERTA);
+  props.setProperty('SPREADSHEET_ID', ss.getId());
+  return ss;
+}
+
+function siapkanSheet_(sheet, nama, judul) {
+  sheet.setName(nama);
+  sheet.getRange(1, 1, 1, judul.length).setValues([judul])
+    .setFontWeight('bold').setBackground('#0b3d91').setFontColor('#ffffff');
+  sheet.setFrozenRows(1);
+  sheet.getRange(1, 1, sheet.getMaxRows(), judul.length).setNumberFormat('@');
+}
+
+function ambilSheet_(nama) {
+  var sheet = ambilSpreadsheet_(false).getSheetByName(nama);
+  if (!sheet) throw galat_('Lembar "' + nama + '" tidak ditemukan di Spreadsheet.');
+  return sheet;
+}
+
+function ambilFolderInduk_(bolehBuat) {
+  var props = PropertiesService.getScriptProperties();
+  var id = props.getProperty('FOLDER_ID');
+  if (id) {
+    try { return DriveApp.getFolderById(id); } catch (e) { if (!bolehBuat) throw e; }
+  }
+  if (!bolehBuat) throw galat_('Folder tanda tangan belum diatur. Jalankan fungsi setup.');
+  var folder = DriveApp.createFolder(NAMA_FOLDER);
+  props.setProperty('FOLDER_ID', folder.getId());
+  return folder;
+}
+
+function folderKegiatan_(k) {
+  var props = PropertiesService.getScriptProperties();
+  var kunci = 'FOLDER_' + k.id;
+  var id = props.getProperty(kunci);
+  if (id) {
+    try { return DriveApp.getFolderById(id); } catch (e) { /* buat ulang */ }
+  }
+  var nama = (k.tanggal ? k.tanggal + ' ' : '') + (k.judul || 'Kegiatan') + ' (' + k.id + ')';
+  var folder = ambilFolderInduk_(false).createFolder(nama.slice(0, 180));
+  props.setProperty(kunci, folder.getId());
+  return folder;
+}
+
+/** Membaca semua baris data menjadi objek, mengikuti urutan kolom tetap. */
+function bacaBaris_(sheet, kolom) {
+  var last = sheet.getLastRow();
+  if (last < 2) return [];
+  var nilai = sheet.getRange(2, 1, last - 1, kolom.length).getDisplayValues();
+  var hasil = [];
+  for (var i = 0; i < nilai.length; i++) {
+    if (!nilai[i][0]) continue;
+    var o = { _baris: i + 2 };
+    for (var c = 0; c < kolom.length; c++) o[kolom[c]] = String(nilai[i][c]);
+    hasil.push(o);
+  }
+  return hasil;
+}
+
+function keBaris_(kolom, obj) {
+  return kolom.map(function (c) { return obj[c] == null ? '' : String(obj[c]); });
+}
+function tambahBaris_(sheet, kolom, obj) {
+  tulisBaris_(sheet, sheet.getLastRow() + 1, kolom, obj);
+}
+function tulisBaris_(sheet, baris, kolom, obj) {
+  var rng = sheet.getRange(baris, 1, 1, kolom.length);
+  rng.setNumberFormat('@');
+  rng.setValues([keBaris_(kolom, obj)]);
+}
+
+function cariKegiatan_(id) {
+  if (!POLA_ID.test(String(id || ''))) return null;
+  var data = bacaBaris_(ambilSheet_(SHEET_KEGIATAN), KOLOM_KEGIATAN);
+  for (var i = 0; i < data.length; i++) if (data[i].id === id) return data[i];
+  return null;
+}
+
+function hitungAktif_(data, idKegiatan) {
+  var n = 0;
+  data.forEach(function (r) { if (r.idKegiatan === idKegiatan && r.status === 'Aktif') n++; });
+  return n;
+}
+
+/* =================== Pembantu: umum =================== */
+
+function balas_(obj) {
+  return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
+}
+function galat_(pesan, kode) {
+  var e = new Error(pesan);
+  if (kode) e.code = kode;
+  return e;
+}
+function bersih_(s, maks) {
+  var t = String(s == null ? '' : s).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '').trim();
+  // Cegah teks yang dibaca Sheet sebagai rumus
+  if (/^[=+\-@]/.test(t)) t = "'" + t;
+  return t.slice(0, maks || 200);
+}
+function normalNama_(s) {
+  return String(s || '').toLowerCase().replace(/^'/, '').replace(/[^a-z0-9\u00c0-\u024f]+/g, ' ').trim();
+}
+function namaBerkas_(s) {
+  return String(s || 'peserta').replace(/[\\\/:*?"<>|']+/g, '').replace(/\s+/g, '_').slice(0, 60) || 'peserta';
+}
+function pad2_(n) { return (n < 10 ? '0' : '') + n; }
+function buatKunci_() {
+  return Utilities.getUuid().replace(/-/g, '').slice(0, 12).toUpperCase();
+}
