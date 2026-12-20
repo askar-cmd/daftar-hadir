@@ -39,8 +39,9 @@ Aplikasi online: `https://askar-cmd.github.io/daftar-hadir/`
   perangkat lain dengan Kunci Admin yang sama.
 - ✍️ Penyelenggara tetap bisa menambah peserta dan meminta tanda tangan langsung di
   perangkatnya.
-- 📤 **Ekspor**: PDF berkop resmi (dengan tanda tangan), Excel, CSV, JSON, ZIP tanda tangan,
-  dan cadangan penuh.
+- 📤 **Ekspor**: PDF berkop resmi (dengan tanda tangan), **Word (.docx)** dengan isi dan tata letak
+  yang sama dan bisa diedit, Excel, CSV, JSON, ZIP tanda tangan, dan cadangan penuh.
+- 👥 **Sampai 2.000 peserta per kegiatan**: lihat bagian Kapasitas di bawah.
 
 ---
 
@@ -87,11 +88,34 @@ daftar-hadir/
   daftar hadir. Melihat, mengubah, dan menghapus data memerlukan **Kunci Admin**, yang
   hanya tersimpan di perangkat penyelenggara (tidak ditulis di kode).
 - **Pencarian NIP** hanya berjalan lewat link kegiatan yang masih dibuka, hanya mengembalikan nama,
-  jabatan, instansi, dan bagian, dan dibatasi 150 pencarian per kegiatan per 15 menit.
+  jabatan, instansi, dan bagian, dan dibatasi 3.000 pencarian per kegiatan per 15 menit.
 - **Kegiatan yang dihapus** ditandai `Dihapus` di Sheet; tanda tangannya tetap di Drive.
 - **Peserta yang dihapus** ditandai `Dihapus` di Sheet dan berkas tanda tangannya
   dipindah ke Sampah Drive (bisa dipulihkan 30 hari).
 - **PDF** memakai kop naskah dinas dan huruf "DH Sans" (turunan Liberation Sans, ukuran setara Arial,
   lisensi SIL OFL 1.1, lihat `lib/fonts/`).
+- **Word** dibuat dengan pustaka `docx` (lisensi MIT, `lib/docx.min.js`) yang baru dimuat saat
+  tombol Word pertama kali diklik.
 - **Kode QR** dibuat langsung di perangkat (pustaka `qrcode-generator`, lisensi MIT).
 - **Dukungan browser**: Chrome/Edge/Firefox/Safari terbaru.
+
+---
+
+## 👥 Kapasitas (diuji sampai 2.000 peserta)
+
+- **Peserta mengirim bersamaan**: penyimpanan ke Sheet dilayani satu per satu supaya nomor urut dan
+  pencegahan isian ganda tetap benar. Gambar tanda tangan disimpan ke Drive sebelum antre, dan
+  membuka link atau memantau daftar tidak ikut antre. Bila server sedang ramai atau sinyal putus,
+  aplikasi peserta mencoba ulang sendiri sampai 5 kali (sekitar 1 menit) dengan pesan
+  "mencoba lagi otomatis". Kiriman yang sebenarnya sudah masuk tidak tercatat dua kali.
+- **Perkiraan kecepatan**: puluhan peserta per menit, tergantung ukuran Sheet. Untuk ribuan peserta,
+  pengisian yang menyebar (misalnya selama registrasi 30 sampai 60 menit) aman; ribuan orang
+  dalam 2 sampai 3 menit yang sama bisa membuat sebagian peserta perlu menekan Kirim lagi.
+- **Layar penyelenggara**: gambar tanda tangan diambil bertahap 150 per permintaan; pemantauan
+  otomatis setiap 15 detik, atau 30 detik bila peserta lebih dari 300.
+- **Penyimpanan di perangkat**: gambar tanda tangan disimpan di IndexedDB browser (bukan
+  localStorage yang hanya sekitar 5 MB), sehingga 2.000 tanda tangan muat.
+- **PDF dan Word 2.000 baris**: tanda tangan dikecilkan otomatis saat ekspor. Hasil uji 2.000 peserta:
+  126 halaman, PDF sekitar 12 MB, Word sekitar 11 MB. PDF selesai dalam hitungan detik; Word bisa
+  memerlukan setengah sampai satu menit.
+

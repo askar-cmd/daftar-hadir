@@ -36,8 +36,36 @@
       return this.available && !!this.getAdminKey();
     },
 
-    /** Kirim permintaan ke server. Hasil: objek JSON; galat dilempar dengan .code. */
+    /**
+     * Kirim permintaan ke server. Hasil: objek JSON; galat dilempar dengan .code.
+     * opts.retry: jumlah coba ulang bila server sibuk atau koneksi putus (jeda 2, 5, 10, 15 detik).
+     * opts.onRetry(n, err): dipanggil sebelum tiap coba ulang (untuk menampilkan status).
+     * opts.gandaOk: bila percobaan ulang dijawab GANDA, berarti kiriman pertama sudah masuk.
+     */
     call(action, payload, opts) {
+      opts = opts || {};
+      const self = this;
+      const maks = Math.max(0, opts.retry || 0);
+      const jeda = [2000, 5000, 10000, 15000, 20000];
+      function coba(ke) {
+        return self.callSekali(action, payload, opts).catch((e) => {
+          if (ke > 0 && opts.gandaOk && e && e.code === "GANDA") return { ok: true, sudahTercatat: true };
+          if (ke >= maks || !Online.bolehUlang(e)) throw e;
+          const tunggu = jeda[Math.min(ke, jeda.length - 1)] + Math.floor(Math.random() * 1500);
+          if (opts.onRetry) { try { opts.onRetry(ke + 1, e); } catch (x) { /* abaikan */ } }
+          return new Promise((ok) => setTimeout(ok, tunggu)).then(() => coba(ke + 1));
+        });
+      }
+      return coba(0);
+    },
+
+    /** Galat sementara yang layak dicoba ulang. */
+    bolehUlang(e) {
+      const c = e && e.code;
+      return c === "SIBUK" || c === "NETWORK" || c === "TIMEOUT" || c === "HTTP";
+    },
+
+    callSekali(action, payload, opts) {
       if (!this.available) return Promise.reject(Object.assign(new Error("Server belum diatur."), { code: "NO_SERVER" }));
       const body = Object.assign({ action: action }, payload || {});
       if (opts && opts.admin) body.adminKey = this.getAdminKey();
@@ -51,8 +79,8 @@
         redirect: "follow",
         signal: ctrl ? ctrl.signal : undefined
       }).then((r) => {
-        if (!r.ok) throw new Error("Server menjawab " + r.status);
-        return r.json();
+        if (!r.ok) throw Object.assign(new Error("Server menjawab " + r.status), { code: r.status >= 500 || r.status === 429 ? "HTTP" : "HTTP_" + r.status });
+        return r.json().catch(() => { throw Object.assign(new Error("Jawaban server tidak terbaca."), { code: "HTTP" }); });
       }).then((res) => {
         if (!res || !res.ok) {
           throw Object.assign(new Error((res && res.error) || "Permintaan gagal."), { code: res && res.code });
@@ -68,7 +96,7 @@
     },
 
     ping() { return this.call("ping", {}, { admin: true }); },
-    info(id, extra) { return this.call("info", Object.assign({ id: id }, extra || {})); },
+    info(id, extra) { return this.call("info", Object.assign({ id: id }, extra || {}), { retry: 3 }); },
     saveMeeting(m) {
       return this.call("saveMeeting", {
         meeting: {
@@ -83,17 +111,17 @@
     deleteMeeting(id) { return this.call("deleteMeeting", { id: id }, { admin: true }); },
     listPeserta(id, known) { return this.call("listPeserta", { id: id, known: known || [] }, { admin: true }); },
     /** Tanda tangan Pimpinan Rapat / Notulis: lewat token link, atau sebagai penyelenggara. */
-    signOfficial(id, peran, ttd, token) {
+    signOfficial(id, peran, ttd, token, onRetry) {
       const payload = { id: id, peran: peran, ttd: ttd };
       if (token) payload.k = token;
-      return this.call("signOfficial", payload, { admin: !token });
+      return this.call("signOfficial", payload, { admin: !token, retry: 4, onRetry: onRetry });
     },
     listPejabat() { return this.call("listPejabat", {}, { admin: true }); },
     savePejabat(item) { return this.call("savePejabat", { item: item }, { admin: true }); },
     deletePejabat(id) { return this.call("deletePejabat", { id: id }, { admin: true }); },
     /** Cari data peserta dari kehadiran sebelumnya (kunci NIP/NIDN/NIM). */
-    cari(id, nip, asAdmin, jenis) { return this.call("cari", { id: id, nip: nip, jenis: jenis || "NIP" }, { admin: !!asAdmin }); },
-    listReferensi() { return this.call("listReferensi", {}); },
+    cari(id, nip, asAdmin, jenis) { return this.call("cari", { id: id, nip: nip, jenis: jenis || "NIP" }, { admin: !!asAdmin, retry: 2 }); },
+    listReferensi() { return this.call("listReferensi", {}, { retry: 2 }); },
     saveReferensi(item) { return this.call("saveReferensi", { item: item }, { admin: true }); },
     deleteReferensi(id) { return this.call("deleteReferensi", { id: id }, { admin: true }); },
     deletePeserta(id, pid) { return this.call("deletePeserta", { id: id, pid: pid }, { admin: true }); },
@@ -102,7 +130,7 @@
       opts = opts || {};
       const payload = { id: id, peserta: peserta, ttd: ttd };
       if (opts.pid) payload.pid = opts.pid;
-      return this.call("submit", payload, { admin: !!opts.asAdmin });
+      return this.call("submit", payload, { admin: !!opts.asAdmin, retry: 5, gandaOk: !opts.asAdmin, onRetry: opts.onRetry });
     }
   };
 
