@@ -937,6 +937,8 @@
     if (!m || !$("#ntEditor")) return;
     if (!ntEditor) ntEditor = window.Notulen.pasangEditor($("#ntEditor"), { ubah: onNotulenUbah, saranPIC: saranPIC });
     if (ntEditor.sedangDiketik()) return;
+    // pembuka/penutup otomatis mengikuti data kegiatan terbaru (pimpinan, jam)
+    if (m.notulen) m.notulen = window.Notulen.selaraskan(m.notulen, infoRapat(m));
     ntEditor.setIsi(m.notulen || window.Notulen.baru(infoRapat(m)));
     updateNtStatus();
   }
@@ -1065,6 +1067,7 @@
     readFormIntoMeeting();
     saveState();
     renderMeetingSelect();
+    renderNotulen(); // kalimat pembuka/penutup otomatis ikut data kegiatan terbaru
     const m = currentMeeting();
     if (!window.Online.hasAdmin()) {
       showToast("Data kegiatan disimpan di perangkat ini.", "ok");
@@ -2194,6 +2197,23 @@
       window.prompt("Salin link berikut:", text);
     }
   }
+  /** Link notulensi: notulis membuka halaman isian notulen tanpa perlu tanda tangan. */
+  function notulenUrl(m) {
+    return participantUrl(m) + "&notulen=1&k=" + encodeURIComponent(m.tokenNotulis || "");
+  }
+  function notulenInvite(m) {
+    return "Mohon isi notulen " + (m.judul || "rapat") + (m.tanggal ? " (" + fmtLongDate(m.tanggal) + ")" : "") +
+      " melalui link berikut:\n" + notulenUrl(m);
+  }
+  /** Salin link notulensi; kegiatan disimpan ke Google Sheet dulu bila belum. */
+  function salinLinkNotulen() {
+    const m = currentMeeting();
+    if (!window.Online.available) { showToast("Server Google Sheet belum dipasang, jadi link notulensi belum bisa dibuat.", "err"); return; }
+    if (!window.Online.getAdminKey()) { openSettings("Isi Kunci Admin dulu supaya link notulensi bisa dibuat."); return; }
+    const siap = m.serverSaved && m.tokenNotulis ? Promise.resolve() : (readFormIntoMeeting(), pushMeeting(m));
+    siap.then(() => copyText(notulenUrl(m), "Link notulensi disalin. Kirim kepada notulis."))
+      .catch((e) => showToast("Gagal membuat link notulensi: " + e.message, "err"));
+  }
   function officialInvite(m, peran) {
     return "Mohon tanda tangan sebagai " + PERAN_LABEL[peran] + " pada daftar hadir " + (m.judul || "kegiatan") +
       (m.tanggal ? " (" + fmtLongDate(m.tanggal) + ")" : "") + " melalui link berikut:\n" + officialUrl(m, peran);
@@ -2238,6 +2258,9 @@
         $("#off" + K + "Nama").textContent = m[peran] ? ": " + m[peran] : ": belum dipilih di Data Kegiatan";
         $("#off" + K).querySelectorAll("button").forEach((b) => { b.disabled = !ada; });
       });
+      // link notulensi selalu ada sejak kegiatan dibuat
+      $("#offNotulen").querySelectorAll("button").forEach((b) => { b.disabled = !m.tokenNotulis; });
+      $("#offNotulenNama").textContent = m.notulis ? ": untuk " + m.notulis : ": untuk notulis rapat";
       $("#shareWait").classList.add("hidden");
       $("#shareReady").classList.remove("hidden");
       startPolling();
@@ -2328,7 +2351,7 @@
       if (draf && draf.isi && draf.versi === versi) {
         isi = window.Notulen.normal(draf.isi); kotor = true;
       } else {
-        isi = srv && srv.isi ? window.Notulen.normal(srv.isi) : window.Notulen.baru(infoR);
+        isi = srv && srv.isi ? window.Notulen.selaraskan(srv.isi, infoR) : window.Notulen.baru(infoR);
       }
       ed.setIsi(isi);
       siap = true;
@@ -2345,7 +2368,8 @@
   function setupParticipantMode(routeId) {
     pvRouteId = routeId;
     const qs = new URLSearchParams(location.search);
-    const peran = qs.get("peran") === "pimpinan" || qs.get("peran") === "notulis" ? qs.get("peran") : null;
+    const modeNotulen = qs.get("notulen") === "1";
+    const peran = modeNotulen ? "notulis" : (qs.get("peran") === "pimpinan" || qs.get("peran") === "notulis" ? qs.get("peran") : null);
     const token = qs.get("k") || "";
     document.querySelectorAll("main > section").forEach((s) => {
       s.classList.toggle("hidden", s.id !== "participantView");
@@ -2385,7 +2409,9 @@
       done.classList.remove("hidden");
     };
 
-    if (peran) {
+    if (modeNotulen) {
+      document.title = "Notulen Rapat";
+    } else if (peran) {
       $("#pvFields").classList.add("hidden");
       $("#pvRole").classList.remove("hidden");
       $("#pvRoleLabel").textContent = "Tanda tangan sebagai " + PERAN_LABEL[peran];
@@ -2412,6 +2438,13 @@
       bolehTambahRef = res.bolehTambahReferensi !== false;
       renderPilih($("#pvInstansiSel"), "");
       renderPilih($("#pvBagianSel"), "");
+      if (modeNotulen) {
+        // link notulensi: hanya isian notulen, tanpa tanda tangan
+        if (!pt) { stop(info.judul || "Notulen Rapat", "Link notulensi ini tidak berlaku. Mintalah link terbaru dari penyelenggara."); return; }
+        $("#pvNotulen h3").textContent = "Notulen Rapat" + (pt.nama ? " · Notulis: " + pt.nama : "");
+        mulaiNotulenNotulis(routeId, token, info, pt);
+        return;
+      }
       if (peran) {
         if (!pt || !pt.nama) { stop(info.judul || "Daftar Hadir Kegiatan", "Nama " + PERAN_LABEL[peran] + " belum diisi penyelenggara."); return; }
         $("#pvRoleName").textContent = pt.nama;
@@ -2621,6 +2654,11 @@
     document.querySelectorAll("[data-wa-peran]").forEach((b) => b.addEventListener("click", () => {
       window.open("https://wa.me/?text=" + encodeURIComponent(officialInvite(currentMeeting(), b.dataset.waPeran)), "_blank", "noopener");
     }));
+    $("#copyNotulen").addEventListener("click", () => copyText(notulenUrl(currentMeeting()), "Link notulensi disalin."));
+    $("#waNotulen").addEventListener("click", () => {
+      window.open("https://wa.me/?text=" + encodeURIComponent(notulenInvite(currentMeeting())), "_blank", "noopener");
+    });
+    $("#btnLinkNotulen").addEventListener("click", salinLinkNotulen);
 
     $("#sigSave").addEventListener("click", saveSignatureFromModal);
     $("#sigClear").addEventListener("click", () => { if (sigPad) sigPad.clear(); });
