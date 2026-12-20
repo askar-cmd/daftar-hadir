@@ -22,12 +22,15 @@ Aplikasi online: `https://askar-cmd.github.io/daftar-hadir/`
   gambar tanda tangan (PNG) tersimpan di folder Drive per kegiatan.
 - 🔄 **Pantau langsung**: daftar peserta di layar penyelenggara diperbarui otomatis.
 - 🚫 **Anti isian ganda**: nama yang sama tidak bisa mengisi dua kali pada kegiatan yang sama.
+- 🕘 **Zona waktu**: WITA, WIB, atau WIT tercetak di link peserta dan PDF.
+- 🖋️ **Pengesahan**: daftar Pimpinan Rapat dan Notulis (nama + NIP) untuk dipilih, link tanda tangan
+  khusus masing-masing, dan blok tanda tangan otomatis di PDF.
 - 🔒 **Tutup pengisian**: penyelenggara bisa menutup link setelah kegiatan selesai.
 - 💻 **Bisa di banyak perangkat**: penyelenggara bisa membuka data kegiatan di
   perangkat lain dengan Kunci Admin yang sama.
 - ✍️ Penyelenggara tetap bisa menambah peserta dan meminta tanda tangan langsung di
   perangkatnya.
-- 📤 **Ekspor**: PDF (dengan tanda tangan), Excel, CSV, JSON, ZIP tanda tangan,
+- 📤 **Ekspor**: PDF berkop resmi (dengan tanda tangan), Excel, CSV, JSON, ZIP tanda tangan,
   dan cadangan penuh.
 
 ---
@@ -76,5 +79,7 @@ daftar-hadir/
   hanya tersimpan di perangkat penyelenggara (tidak ditulis di kode).
 - **Peserta yang dihapus** ditandai `Dihapus` di Sheet dan berkas tanda tangannya
   dipindah ke Sampah Drive (bisa dipulihkan 30 hari).
+- **PDF** memakai kop naskah dinas dan huruf "DH Sans" (turunan Liberation Sans, ukuran setara Arial,
+  lisensi SIL OFL 1.1, lihat `lib/fonts/`).
 - **Kode QR** dibuat langsung di perangkat (pustaka `qrcode-generator`, lisensi MIT).
 - **Dukungan browser**: Chrome/Edge/Firefox/Safari terbaru.

@@ -12,13 +12,13 @@
   <header class="app-header">
     <div class="header-inner">
       <div class="brand">
-        <img src="img/logo-blu.png" alt="Logo BLU" class="brand-logo">
         <img src="img/logo-poltekkes.png" alt="Logo Poltekkes Kemenkes Makassar" class="brand-logo-wide">
-        <div>
+        <div class="brand-text">
           <h1>Daftar Hadir Kegiatan</h1>
           <p class="institusi">Politeknik Kesehatan Kemenkes Makassar</p>
           <p class="alamat">Alamat: Jl. Wijaya Kusuma Raya No. 46 Banta-bantaeng Makassar, 90222</p>
         </div>
+        <img src="img/logo-blu.png" alt="Logo BLU" class="brand-logo">
       </div>
 
       <div class="meeting-switch">
@@ -40,10 +40,15 @@
       </div>
       <div id="pvInfo" class="pv-info"></div>
       <form id="pvForm" autocomplete="off">
-        <div class="grid">
+        <div id="pvRole" class="pv-role hidden">
+          <div class="pv-role-label" id="pvRoleLabel">Tanda tangan sebagai Pimpinan Rapat</div>
+          <div class="pv-role-name" id="pvRoleName"></div>
+          <div class="pv-role-nip" id="pvRoleNip"></div>
+        </div>
+        <div class="grid" id="pvFields">
           <div class="field span2">
             <label for="pvNama">Nama Lengkap *</label>
-            <input type="text" id="pvNama" placeholder="Nama Anda" required>
+            <input type="text" id="pvNama" placeholder="Nama Anda">
           </div>
           <div class="field">
             <label for="pvNip">NIP / NIM (opsional)</label>
@@ -106,6 +111,14 @@
             <input type="time" id="fWaktuSelesai">
           </div>
           <div class="field">
+            <label for="fZona">Zona Waktu</label>
+            <select id="fZona">
+              <option value="WITA">WITA (Waktu Indonesia Tengah)</option>
+              <option value="WIB">WIB (Waktu Indonesia Barat)</option>
+              <option value="WIT">WIT (Waktu Indonesia Timur)</option>
+            </select>
+          </div>
+          <div class="field">
             <label for="fMode">Mode Rapat</label>
             <select id="fMode">
               <option value="Luring">Luring (Offline)</option>
@@ -119,11 +132,19 @@
           </div>
           <div class="field">
             <label for="fPimpinan">Pimpinan Rapat</label>
-            <input type="text" id="fPimpinan" placeholder="Nama pimpinan rapat">
+            <div class="pick-row">
+              <select id="fPimpinan" data-peran="Pimpinan"></select>
+              <button type="button" class="btn btn-ghost btn-sm" data-kelola="Pimpinan" title="Tambah atau ubah daftar Pimpinan Rapat">Kelola</button>
+            </div>
+            <small class="nip-hint" id="fPimpinanNip"></small>
           </div>
           <div class="field">
             <label for="fNotulis">Notulis</label>
-            <input type="text" id="fNotulis" placeholder="Nama notulis">
+            <div class="pick-row">
+              <select id="fNotulis" data-peran="Notulis"></select>
+              <button type="button" class="btn btn-ghost btn-sm" data-kelola="Notulis" title="Tambah atau ubah daftar Notulis">Kelola</button>
+            </div>
+            <small class="nip-hint" id="fNotulisNip"></small>
           </div>
           <div class="field span2">
             <label for="fAgenda">Agenda Rapat</label>
@@ -212,6 +233,23 @@
         </table>
         <div id="emptyState" class="empty-state">Belum ada peserta. Tambahkan peserta di atas.</div>
       </div>
+
+      <div class="pengesahan">
+        <h3>Tanda Tangan Pengesahan</h3>
+        <p class="pg-note">Ketuk kotak untuk menandatangani di perangkat ini, atau kirim link tanda tangan dari tombol "Buat Link untuk Peserta".</p>
+        <div class="pengesahan-grid">
+          <div class="pg-item">
+            <div class="pg-role">Pimpinan Rapat</div>
+            <div class="pg-name" id="pgPimpinanNama">-</div>
+            <button type="button" class="ttd-thumb pg-thumb" id="pgPimpinanTtd" data-peran="pimpinan"></button>
+          </div>
+          <div class="pg-item">
+            <div class="pg-role">Notulis</div>
+            <div class="pg-name" id="pgNotulisNama">-</div>
+            <button type="button" class="ttd-thumb pg-thumb" id="pgNotulisTtd" data-peran="notulis"></button>
+          </div>
+        </div>
+      </div>
     </section>
 
     <!-- ============ 3. Ekspor & Cadangan ============ -->
@@ -278,8 +316,64 @@
           <button type="button" id="shareWa" class="btn btn-wa">Kirim lewat WhatsApp</button>
           <button type="button" id="shareQrDl" class="btn btn-ghost">Unduh Kode QR</button>
         </div>
+        <div class="share-official">
+          <h4>Link tanda tangan pengesahan</h4>
+          <p class="share-note">Kirim hanya kepada orang yang bersangkutan.</p>
+          <div class="official-row" id="offPimpinan">
+            <div class="official-label"><b>Pimpinan Rapat</b> <span id="offPimpinanNama"></span></div>
+            <div class="official-actions">
+              <button type="button" class="btn btn-ghost btn-sm" data-copy-peran="pimpinan">Salin Link</button>
+              <button type="button" class="btn btn-wa btn-sm" data-wa-peran="pimpinan">WhatsApp</button>
+            </div>
+          </div>
+          <div class="official-row" id="offNotulis">
+            <div class="official-label"><b>Notulis</b> <span id="offNotulisNama"></span></div>
+            <div class="official-actions">
+              <button type="button" class="btn btn-ghost btn-sm" data-copy-peran="notulis">Salin Link</button>
+              <button type="button" class="btn btn-wa btn-sm" data-wa-peran="notulis">WhatsApp</button>
+            </div>
+          </div>
+        </div>
         <p id="shareClosed" class="share-warn hidden">⚠️ Pengisian sedang ditutup. Centang "Terima isian peserta lewat link" lalu simpan agar peserta bisa mengisi.</p>
       </div>
+    </div>
+  </div>
+
+  <!-- ============ Modal Daftar Pimpinan Rapat & Notulis ============ -->
+  <div id="pejabatModal" class="modal-overlay hidden" aria-hidden="true">
+    <div class="modal">
+      <div class="modal-head">
+        <div>
+          <h3>Daftar Pimpinan Rapat dan Notulis</h3>
+          <p class="modal-sub">Nama dan NIP di sini muncul sebagai pilihan dan tercetak di blok tanda tangan PDF.</p>
+        </div>
+        <button type="button" id="pjClose" class="btn btn-ghost btn-icon" aria-label="Tutup">&times;</button>
+      </div>
+      <form id="pjForm" autocomplete="off">
+        <input type="hidden" id="pjId">
+        <div class="grid">
+          <div class="field">
+            <label for="pjPeran">Peran</label>
+            <select id="pjPeran">
+              <option value="Pimpinan">Pimpinan Rapat</option>
+              <option value="Notulis">Notulis</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="pjNip">NIP</label>
+            <input type="text" id="pjNip" inputmode="numeric" placeholder="18 digit NIP">
+          </div>
+          <div class="field span2">
+            <label for="pjNama">Nama lengkap dengan gelar *</label>
+            <input type="text" id="pjNama" placeholder="mis. Dr. Nama Lengkap, S.Kep., M.Kes">
+          </div>
+        </div>
+        <div class="form-actions">
+          <button type="submit" class="btn btn-primary" id="pjSave">Simpan ke Daftar</button>
+          <button type="button" class="btn btn-ghost hidden" id="pjCancel">Batal Ubah</button>
+        </div>
+      </form>
+      <div id="pjList" class="pj-list"></div>
     </div>
   </div>
 

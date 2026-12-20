@@ -82,7 +82,22 @@ Waktu yang dibutuhkan sekitar 10 menit. Kerjakan di komputer atau laptop, bukan 
    (atau tekan **⟳ Perbarui**).
 5. Setelah kegiatan selesai, hilangkan centang **Terima isian peserta lewat link**,
    lalu simpan, supaya link tidak bisa diisi lagi.
-6. Ekspor **PDF Daftar Hadir** untuk arsip resmi.
+6. Pilih **Pimpinan Rapat** dan **Notulis** dari daftar (tombol **Kelola** untuk menambah nama dan NIP).
+   Di jendela link, kirim **link tanda tangan pengesahan** kepada Pimpinan Rapat dan Notulis,
+   atau ketuk kotak tanda tangan di bagian **Tanda Tangan Pengesahan** untuk menandatangani di perangkat penyelenggara.
+7. Ekspor **PDF Daftar Hadir** untuk arsip resmi.
+
+## Memperbarui skrip (bila aplikasi mendapat fitur baru)
+
+Sheet, folder, dan Kunci Admin tetap sama; cukup ganti isi skrip dan terbitkan versi baru.
+
+1. Buka editor skrip **Server Daftar Hadir** di script.google.com.
+2. Hapus seluruh isi **Kode.gs**, tempel isi terbaru `server/Code.gs`, lalu tekan `Ctrl + S`.
+3. Klik **Terapkan > Kelola deployment**, klik ikon **pensil** pada deployment yang ada.
+4. Di kotak **Versi**, pilih **Versi baru**, lalu klik **Terapkan**.
+5. URL aplikasi web **tidak berubah**, jadi tidak perlu mengubah apa pun di aplikasi.
+
+Jangan membuat "Deployment baru", karena itu menghasilkan URL lain.
 
 ## Bila ada masalah
 

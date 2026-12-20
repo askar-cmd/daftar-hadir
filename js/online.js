@@ -68,19 +68,28 @@
     },
 
     ping() { return this.call("ping", {}, { admin: true }); },
-    info(id) { return this.call("info", { id: id }); },
+    info(id, extra) { return this.call("info", Object.assign({ id: id }, extra || {})); },
     saveMeeting(m) {
       return this.call("saveMeeting", {
         meeting: {
           id: m.id, judul: m.judul, tanggal: m.tanggal, waktuMulai: m.waktuMulai,
-          waktuSelesai: m.waktuSelesai, mode: m.mode, tempat: m.tempat, pimpinan: m.pimpinan,
-          notulis: m.notulis, agenda: m.agenda, linkZoom: m.linkZoom, idRapat: m.idRapat,
+          waktuSelesai: m.waktuSelesai, zonaWaktu: m.zonaWaktu || "WITA", mode: m.mode, tempat: m.tempat, pimpinan: m.pimpinan,
+          pimpinanNip: m.pimpinanNip || "", notulis: m.notulis, notulisNip: m.notulisNip || "", agenda: m.agenda, linkZoom: m.linkZoom, idRapat: m.idRapat,
           passcode: m.passcode, status: m.status
         }
       }, { admin: true });
     },
     listMeetings() { return this.call("listMeetings", {}, { admin: true }); },
     listPeserta(id, known) { return this.call("listPeserta", { id: id, known: known || [] }, { admin: true }); },
+    /** Tanda tangan Pimpinan Rapat / Notulis: lewat token link, atau sebagai penyelenggara. */
+    signOfficial(id, peran, ttd, token) {
+      const payload = { id: id, peran: peran, ttd: ttd };
+      if (token) payload.k = token;
+      return this.call("signOfficial", payload, { admin: !token });
+    },
+    listPejabat() { return this.call("listPejabat", {}, { admin: true }); },
+    savePejabat(item) { return this.call("savePejabat", { item: item }, { admin: true }); },
+    deletePejabat(id) { return this.call("deletePejabat", { id: id }, { admin: true }); },
     deletePeserta(id, pid) { return this.call("deletePeserta", { id: id, pid: pid }, { admin: true }); },
     /** Kirim kehadiran. asAdmin=true dipakai penyelenggara (pid tetap). */
     submit(id, peserta, ttd, opts) {

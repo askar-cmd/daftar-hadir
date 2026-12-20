@@ -17,17 +17,26 @@ var ZONA_WAKTU = 'Asia/Makassar';
 
 var SHEET_KEGIATAN = 'Kegiatan';
 var SHEET_PESERTA = 'Peserta';
+var SHEET_PEJABAT = 'Penandatangan';
 
 var KOLOM_KEGIATAN = ['id', 'judul', 'tanggal', 'waktuMulai', 'waktuSelesai', 'mode', 'tempat',
-  'pimpinan', 'notulis', 'agenda', 'linkZoom', 'idRapat', 'passcode', 'status', 'dibuat', 'diubah'];
+  'pimpinan', 'notulis', 'agenda', 'linkZoom', 'idRapat', 'passcode', 'status', 'dibuat', 'diubah', 'zonaWaktu',
+  'pimpinanNip', 'notulisNip', 'tokenPimpinan', 'tokenNotulis',
+  'ttdPimpinanFile', 'ttdPimpinanTs', 'ttdNotulisFile', 'ttdNotulisTs'];
 var KOLOM_PESERTA = ['id', 'idKegiatan', 'waktuKirim', 'ts', 'nama', 'nip', 'jabatan', 'instansi',
   'sumber', 'status', 'idFileTTD', 'linkTTD'];
 
 var JUDUL_KOLOM_KEGIATAN = ['ID Kegiatan', 'Nama Kegiatan', 'Tanggal', 'Waktu Mulai', 'Waktu Selesai',
   'Mode', 'Tempat', 'Pimpinan Rapat', 'Notulis', 'Agenda', 'Link Zoom', 'ID Rapat', 'Passcode',
-  'Status Pengisian', 'Dibuat', 'Diubah'];
+  'Status Pengisian', 'Dibuat', 'Diubah', 'Zona Waktu',
+  'NIP Pimpinan Rapat', 'NIP Notulis', 'Token Link Pimpinan', 'Token Link Notulis',
+  'ID Berkas TTD Pimpinan', 'Waktu TTD Pimpinan (ms)', 'ID Berkas TTD Notulis', 'Waktu TTD Notulis (ms)'];
 var JUDUL_KOLOM_PESERTA = ['ID Peserta', 'ID Kegiatan', 'Waktu Kirim', 'Cap Waktu (ms)', 'Nama',
   'NIP / NIM', 'Jabatan', 'Instansi', 'Sumber', 'Status', 'ID Berkas TTD', 'Link Tanda Tangan'];
+
+var KOLOM_PEJABAT = ['id', 'peran', 'nama', 'nip', 'status', 'diubah'];
+var JUDUL_KOLOM_PEJABAT = ['ID', 'Peran', 'Nama', 'NIP', 'Status', 'Diubah'];
+var PERAN = { pimpinan: 'Pimpinan', notulis: 'Notulis' };
 
 var POLA_ID = /^[A-Za-z0-9_-]{4,64}$/;
 var BATAS_TTD = 450000; // panjang maksimum data URL tanda tangan (karakter)
@@ -66,7 +75,7 @@ function gantiKunciAdmin() {
 /* =================== Pintu masuk aplikasi web =================== */
 
 function doGet() {
-  return balas_({ ok: true, app: 'daftar-hadir', versi: 1 });
+  return balas_({ ok: true, app: 'daftar-hadir', versi: 3 });
 }
 
 function doPost(e) {
@@ -100,6 +109,10 @@ function proses_(req) {
     case 'listMeetings': wajibAdmin_(req); return aksiDaftarKegiatan_();
     case 'listPeserta': wajibAdmin_(req); return aksiDaftarPeserta_(req);
     case 'deletePeserta': wajibAdmin_(req); return aksiHapusPeserta_(req);
+    case 'signOfficial': return aksiTtdPengesahan_(req);
+    case 'listPejabat': wajibAdmin_(req); return aksiDaftarPejabat_();
+    case 'savePejabat': wajibAdmin_(req); return aksiSimpanPejabat_(req);
+    case 'deletePejabat': wajibAdmin_(req); return aksiHapusPejabat_(req);
     default: throw galat_('Aksi tidak dikenal.');
   }
 }
@@ -110,11 +123,20 @@ function proses_(req) {
 function aksiInfo_(req) {
   var k = cariKegiatan_(req.id);
   if (!k) throw galat_('Kegiatan tidak ditemukan.', 'TIDAK_ADA');
+  var penandatangan = null;
+  if (req.peran) {
+    var peran = cekTokenPeran_(k, req.peran, req.k);
+    penandatangan = {
+      peran: peran, nama: k[peran], nip: k[peran + 'Nip'],
+      sudah: !!k['ttd' + kapital_(peran) + 'File']
+    };
+  }
   return {
     ok: true,
+    penandatangan: penandatangan,
     info: {
       id: k.id, judul: k.judul, tanggal: k.tanggal, waktuMulai: k.waktuMulai,
-      waktuSelesai: k.waktuSelesai, mode: k.mode, tempat: k.tempat, agenda: k.agenda,
+      waktuSelesai: k.waktuSelesai, zonaWaktu: k.zonaWaktu || 'WITA', mode: k.mode, tempat: k.tempat, agenda: k.agenda,
       status: k.status || 'Dibuka'
     }
   };
@@ -177,6 +199,7 @@ function aksiSimpanKegiatan_(req) {
   var m = req.meeting || {};
   if (!POLA_ID.test(String(m.id || ''))) throw galat_('ID kegiatan tidak valid.');
   var sheet = ambilSheet_(SHEET_KEGIATAN);
+  pastikanJudulKolom_(sheet, JUDUL_KOLOM_KEGIATAN);
   var data = bacaBaris_(sheet, KOLOM_KEGIATAN);
   var lama = null;
   for (var i = 0; i < data.length; i++) if (data[i].id === m.id) { lama = data[i]; break; }
@@ -188,11 +211,23 @@ function aksiSimpanKegiatan_(req) {
     pimpinan: bersih_(m.pimpinan, 150), notulis: bersih_(m.notulis, 150), agenda: bersih_(m.agenda, 3000),
     linkZoom: bersih_(m.linkZoom, 500), idRapat: bersih_(m.idRapat, 60), passcode: bersih_(m.passcode, 60),
     status: m.status === 'Ditutup' ? 'Ditutup' : 'Dibuka',
-    dibuat: lama ? lama.dibuat : stempel, diubah: stempel
+    dibuat: lama ? lama.dibuat : stempel, diubah: stempel,
+    zonaWaktu: ['WITA', 'WIB', 'WIT'].indexOf(m.zonaWaktu) >= 0 ? m.zonaWaktu : 'WITA',
+    pimpinanNip: bersih_(m.pimpinanNip, 40), notulisNip: bersih_(m.notulisNip, 40),
+    tokenPimpinan: (lama && lama.tokenPimpinan) || buatToken_(),
+    tokenNotulis: (lama && lama.tokenNotulis) || buatToken_()
   };
+  ['pimpinan', 'notulis'].forEach(function (peran) {
+    var K = kapital_(peran);
+    var tetap = lama && normalNama_(lama[peran]) === normalNama_(obj[peran]);
+    obj['ttd' + K + 'File'] = tetap ? lama['ttd' + K + 'File'] : '';
+    obj['ttd' + K + 'Ts'] = tetap ? lama['ttd' + K + 'Ts'] : '';
+    // Penandatangan diganti: tanda tangan lama tidak berlaku lagi
+    if (lama && !tetap && lama['ttd' + K + 'File']) buangBerkas_(lama['ttd' + K + 'File']);
+  });
   if (lama) tulisBaris_(sheet, lama._baris, KOLOM_KEGIATAN, obj);
   else tambahBaris_(sheet, KOLOM_KEGIATAN, obj);
-  return { ok: true };
+  return { ok: true, tokenPimpinan: obj.tokenPimpinan, tokenNotulis: obj.tokenNotulis };
 }
 
 function aksiDaftarKegiatan_() {
@@ -221,7 +256,22 @@ function aksiDaftarPeserta_(req) {
     }
     hasil.push(item);
   });
-  return { ok: true, peserta: hasil };
+  var pengesahan = {};
+  var k = cariKegiatan_(req.id);
+  if (k) {
+    ['pimpinan', 'notulis'].forEach(function (peran) {
+      var K = kapital_(peran), fid = k['ttd' + K + 'File'], ts = k['ttd' + K + 'Ts'];
+      var item = { ts: Number(ts) || null };
+      if (fid && !sudahAda[peran + '@' + ts]) {
+        try {
+          item.ttd = 'data:image/png;base64,' + Utilities.base64Encode(DriveApp.getFileById(fid).getBlob().getBytes());
+        } catch (e) { item.ts = null; }
+      }
+      if (!fid) item.ts = null;
+      pengesahan[peran] = item;
+    });
+  }
+  return { ok: true, peserta: hasil, pengesahan: pengesahan };
 }
 
 function aksiHapusPeserta_(req) {
@@ -241,7 +291,82 @@ function aksiHapusPeserta_(req) {
   return { ok: true, tidakAda: true };
 }
 
+/** Tanda tangan Pimpinan Rapat / Notulis lewat link khusus (atau oleh penyelenggara). */
+function aksiTtdPengesahan_(req) {
+  var k = cariKegiatan_(req.id);
+  if (!k) throw galat_('Kegiatan tidak ditemukan.', 'TIDAK_ADA');
+  var peran = isAdmin_(req) ? cekPeran_(req.peran) : cekTokenPeran_(k, req.peran, req.k);
+  if (!k[peran]) throw galat_('Nama ' + (peran === 'pimpinan' ? 'Pimpinan Rapat' : 'Notulis') + ' belum diisi penyelenggara.');
+  var ttd = String(req.ttd || '');
+  if (ttd.indexOf('data:image/png;base64,') !== 0) throw galat_('Tanda tangan tidak valid.');
+  if (ttd.length > BATAS_TTD) throw galat_('Gambar tanda tangan terlalu besar.');
+  var K = kapital_(peran);
+  var folder = folderKegiatan_(k);
+  var nama = '00_TTD_' + (peran === 'pimpinan' ? 'Pimpinan_Rapat_' : 'Notulis_') + namaBerkas_(k[peran]) + '.png';
+  var berkas = folder.createFile(Utilities.newBlob(Utilities.base64Decode(ttd.split(',')[1]), 'image/png', nama));
+  if (k['ttd' + K + 'File']) buangBerkas_(k['ttd' + K + 'File']);
+  var ts = String(new Date().getTime());
+  k['ttd' + K + 'File'] = berkas.getId();
+  k['ttd' + K + 'Ts'] = ts;
+  var sheet = ambilSheet_(SHEET_KEGIATAN);
+  pastikanJudulKolom_(sheet, JUDUL_KOLOM_KEGIATAN);
+  tulisBaris_(sheet, k._baris, KOLOM_KEGIATAN, k);
+  return { ok: true, ts: Number(ts) };
+}
+
+/* =================== Daftar Pimpinan Rapat & Notulis =================== */
+
+function sheetPejabat_() {
+  var ss = ambilSpreadsheet_(false);
+  var sheet = ss.getSheetByName(SHEET_PEJABAT);
+  if (!sheet) siapkanSheet_(sheet = ss.insertSheet(), SHEET_PEJABAT, JUDUL_KOLOM_PEJABAT);
+  return sheet;
+}
+function aksiDaftarPejabat_() {
+  var data = bacaBaris_(sheetPejabat_(), KOLOM_PEJABAT).filter(function (r) { return r.status !== 'Dihapus'; });
+  return { ok: true, pejabat: data.map(function (r) { return { id: r.id, peran: r.peran, nama: r.nama, nip: r.nip }; }) };
+}
+function aksiSimpanPejabat_(req) {
+  var it = req.item || {};
+  if (!POLA_ID.test(String(it.id || ''))) throw galat_('ID tidak valid.');
+  var peran = it.peran === 'Notulis' ? 'Notulis' : 'Pimpinan';
+  var nama = bersih_(it.nama, 150);
+  if (!nama) throw galat_('Nama wajib diisi.');
+  var sheet = sheetPejabat_();
+  var data = bacaBaris_(sheet, KOLOM_PEJABAT);
+  var obj = { id: it.id, peran: peran, nama: nama, nip: bersih_(it.nip, 40), status: 'Aktif',
+    diubah: Utilities.formatDate(new Date(), ZONA_WAKTU, 'yyyy-MM-dd HH:mm:ss') };
+  for (var i = 0; i < data.length; i++) {
+    if (data[i].id === it.id) { tulisBaris_(sheet, data[i]._baris, KOLOM_PEJABAT, obj); return { ok: true }; }
+  }
+  tambahBaris_(sheet, KOLOM_PEJABAT, obj);
+  return { ok: true };
+}
+function aksiHapusPejabat_(req) {
+  var sheet = sheetPejabat_();
+  var data = bacaBaris_(sheet, KOLOM_PEJABAT);
+  for (var i = 0; i < data.length; i++) {
+    if (data[i].id === req.id) {
+      data[i].status = 'Dihapus';
+      tulisBaris_(sheet, data[i]._baris, KOLOM_PEJABAT, data[i]);
+    }
+  }
+  return { ok: true };
+}
+
 /* =================== Pembantu: hak akses =================== */
+
+function cekPeran_(peran) {
+  if (peran !== 'pimpinan' && peran !== 'notulis') throw galat_('Peran tidak dikenal.');
+  return peran;
+}
+/** Link tanda tangan Pimpinan/Notulis hanya berlaku dengan token kegiatan yang benar. */
+function cekTokenPeran_(k, peran, token) {
+  cekPeran_(peran);
+  var benar = k['token' + kapital_(peran)];
+  if (!benar || String(token || '') !== benar) throw galat_('Link tanda tangan ini tidak berlaku.', 'TOKEN');
+  return peran;
+}
 
 function isAdmin_(req) {
   var kunci = PropertiesService.getScriptProperties().getProperty('ADMIN_KEY');
@@ -273,6 +398,18 @@ function siapkanSheet_(sheet, nama, judul) {
     .setFontWeight('bold').setBackground('#0b3d91').setFontColor('#ffffff');
   sheet.setFrozenRows(1);
   sheet.getRange(1, 1, sheet.getMaxRows(), judul.length).setNumberFormat('@');
+}
+
+/** Menambahkan judul kolom baru (mis. Zona Waktu) pada Sheet lama tanpa mengubah data. */
+function pastikanJudulKolom_(sheet, judul) {
+  var ada = sheet.getRange(1, 1, 1, judul.length).getDisplayValues()[0];
+  for (var c = 0; c < judul.length; c++) {
+    if (!ada[c]) {
+      sheet.getRange(1, c + 1).setValue(judul[c]).setFontWeight('bold')
+        .setBackground('#0b3d91').setFontColor('#ffffff');
+      sheet.getRange(1, c + 1, sheet.getMaxRows(), 1).setNumberFormat('@');
+    }
+  }
 }
 
 function ambilSheet_(nama) {
@@ -369,6 +506,11 @@ function namaBerkas_(s) {
   return String(s || 'peserta').replace(/[\\\/:*?"<>|']+/g, '').replace(/\s+/g, '_').slice(0, 60) || 'peserta';
 }
 function pad2_(n) { return (n < 10 ? '0' : '') + n; }
+function kapital_(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
+function buatToken_() { return Utilities.getUuid().replace(/-/g, '').slice(0, 20); }
+function buangBerkas_(id) {
+  try { DriveApp.getFileById(id).setTrashed(true); } catch (e) { /* abaikan */ }
+}
 function buatKunci_() {
   return Utilities.getUuid().replace(/-/g, '').slice(0, 12).toUpperCase();
 }
