@@ -1852,7 +1852,7 @@
       form.querySelectorAll("input, button, select").forEach((i) => { i.disabled = false; });
       setPilih($("#pvInstansiSel"), "");
       setPilih($("#pvBagianSel"), "");
-      hint($("#pvCariHint"), "Ketuk Cari untuk memakai data dari kehadiran sebelumnya. Kosongkan bila tidak punya.", "");
+      hint($("#pvCariHint"), "Ketuk Cari untuk memakai data dari kehadiran sebelumnya. Tamu tanpa NIP memakai NIK; NIK disimpan tersandi dan tidak dicetak.", "");
       showStatus("", "");
       done.classList.add("hidden");
       form.classList.remove("hidden");
