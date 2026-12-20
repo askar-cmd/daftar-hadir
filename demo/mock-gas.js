@@ -24,7 +24,9 @@
   var xhr = new XMLHttpRequest(); xhr.open("GET", "server/Code.gs", false); xhr.send();
   (0, eval)(xhr.responseText);
   if (!store.props.SPREADSHEET_ID) { window.setup(); persist(); }
+  var fetchAsli = window.fetch.bind(window);
   window.fetch = function (u, o) {
+    if (String(u).indexOf("script.google.com") < 0) return fetchAsli(u, o);
     var res = JSON.parse(window.doPost({ postData: { contents: o.body } }).text); persist();
     return new Promise(function (r) { setTimeout(function () { r({ ok: true, status: 200, json: function () { return Promise.resolve(res); } }); }, 250); });
   };
