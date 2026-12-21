@@ -587,7 +587,13 @@
     huruf12(false);
     const barisPenutup = s.penutup.split(/\r?\n/).filter((x) => x.trim())
       .reduce((n, t) => n + doc.splitTextToSize(t.trim(), LB - 10).length, 0);
-    const tinggiTtd = LH * 2 + 26 + LH + 6;
+    // kolom tanda tangan berlebar tetap: nama bergelar panjang turun baris di kolomnya sendiri
+    const LK = LB / 2 - 6;
+    huruf12(true);
+    const barisNama = (nama) => doc.splitTextToSize(nama || "(..................................)", LK);
+    const nBaris = Math.max(barisNama(s.pimpinan).length, barisNama(s.notulis).length);
+    huruf12(false);
+    const tinggiTtd = LH * 2 + 26 + LH * nBaris + 6;
     if (y + 2 + LH * (1 + barisPenutup) + tinggiTtd > BAWAH) halamanBaru();
     judulBagian("5", "PENUTUP");
     s.penutup.split(/\r?\n/).filter((x) => x.trim()).forEach((t) => paragraf(t.trim(), KIRI + 10, LB - 10));
@@ -595,7 +601,7 @@
     const kolom = (x, atas, peran, nama) => {
       let yy = y;
       huruf12(true);
-      atas.forEach((t) => { doc.text(t, x, yy + LH * 0.75); yy += LH; });
+      atas.forEach((t) => { doc.splitTextToSize(t, LK).forEach((b) => { doc.text(b, x, yy + LH * 0.75); yy += LH; }); });
       const g = ttd[peran];
       if (g && g.data) {
         const sz = g.size || { w: 600, h: 250 };
@@ -605,10 +611,12 @@
       }
       yy += 26;
       huruf12(true);
-      const teks = nama || "(..................................)";
-      doc.text(teks, x, yy + LH * 0.75);
-      if (nama) { doc.setLineWidth(0.25); doc.line(x, yy + LH * 0.82, x + doc.getTextWidth(teks), yy + LH * 0.82); }
-      return yy + LH;
+      barisNama(nama).forEach((b) => {
+        doc.text(b, x, yy + LH * 0.75);
+        if (nama) { doc.setLineWidth(0.25); doc.line(x, yy + LH * 0.82, x + doc.getTextWidth(b), yy + LH * 0.82); }
+        yy += LH;
+      });
+      return yy;
     };
     const y1 = kolom(KIRI, ["DISETUJUI OLEH,", "PIMPINAN RAPAT,"], "pimpinan", s.pimpinan);
     const y2 = kolom(KIRI + LB / 2, [s.tempatTanggal, "NOTULIS,"], "notulis", s.notulis);
