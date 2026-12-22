@@ -1427,7 +1427,7 @@
   /** Kop surat dan huruf (setara Arial) dimuat sekali saat pertama mengekspor PDF. */
   function loadPdfAssets() {
     if (pdfAssetsCache) return pdfAssetsCache;
-    const kop = fetchDataURL("img/kop-daftar-hadir.png").catch(() => null);
+    const kop = fetchDataURL("img/kop-daftar-hadir.png?v=20261224").catch(() => null);
     const reg = fetchDataURL("lib/fonts/DHSans-Regular.ttf").catch(() => null);
     const bold = fetchDataURL("lib/fonts/DHSans-Bold.ttf").catch(() => null);
     pdfAssetsCache = Promise.all([kop, reg, bold]).then(([k, r, b]) => ({
@@ -1744,7 +1744,6 @@
     } else {
       const L = window.APP_LOGOS || {};
       if (L.poltekkes) doc.addImage(L.poltekkes, "PNG", margin, 8, 46, 12.2);
-      if (L.blu) doc.addImage(L.blu, "PNG", pageW - margin - 15, 6, 15, 15);
       doc.setFont(FONT, "bold"); doc.setFontSize(11);
       doc.text("POLITEKNIK KESEHATAN MAKASSAR", pageW / 2, 16, { align: "center" });
       y = 28;
